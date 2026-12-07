@@ -1,0 +1,20 @@
+# Security audit
+
+Audited revision: `987261d1860856e13392bf919a5f78375e1a00b1` (local `main`). Repository paths below are relative to the root at this revision.
+
+Scope: non-destructive static review of checked-out application source and configuration. Severity reflects prospective enterprise use; confidence describes the source evidence. Deployment controls, package advisory status and inaccessible blobs were not assessed. No live probes, exploit tests or untrusted checkpoint execution were performed.
+
+| Severity / confidence | Finding and evidence | Remediation and verification |
+|---|---|---|
+| High / high, conditional on artifact substitution | The local trajectory fallback calls `torch.load(..., weights_only=False)` in `ml/trajectory_model.py:194` after attempting the NumPy artifact (`app/trajectory.py:625–660`). | Restrict supply and write access, verify an approved digest before loading, and use a data-only format for serving. Reject a mismatched or unapproved artifact. NumPy already uses `allow_pickle=False` in `ml/numpy_forecaster.py:125`. |
+| High / high for private operations | No application-level identity, roles, tenant scope or quotas found in `server.ts`, `server/*Proxy.ts` or `app/main.py`. Compose publishes the Python port. FastAPI allows all origins with credentials disabled at `app/main.py:63`. | Decide which research routes are public, authenticate customer operations and test cross-tenant denial. Restrict direct service access and configure allowed origins for the selected profile. CORS alone cannot authorize a request. |
+| High / high | The pattern handler reads the full file before checking 10 MB and converts the decoded image before reducing it. FastAPI trajectory accepts an unbounded observation list. `app/main.py:42–45,69–75`, `app/schemas.py:78–84`. | Cap request bytes, decoded pixels, list size and concurrent work. Verify boundary behavior across direct and proxied routes. The wind path already bounds its read and Vercel limits trajectory input. |
+| Medium / high | Public client errors can include exception details; selected identifiers and provider failures appear in logs. Track caches are per-process. `app/main.py:154–163`, `server/gdacs.ts`, `server/gdacsTrack.ts`. | Return stable client errors, bound cache size, and specify structured logging, retention and redaction before customer data is accepted. No sensitive log disclosure was established. |
+| Medium / high | Full Python stack uses lower-bound dependency constraints. Weekly dependency-update configuration and JS lockfile exist; no resolved release scan or runtime security-header evidence was available. `requirements-ml.txt`, `.github/dependabot.yml`, `package-lock.json`, `vercel.json`. | Lock the release environment and retain scan results. Check headers in the selected deployment profile. No particular vulnerable package version was established. |
+
+## Additional boundaries
+
+- The filename-only credential-pattern scan found no recognized private key or token pattern in scoped working-tree text. It excluded binaries, certain generated files and Git history. No secret values were recorded. CD uses managed secret references in `.github/workflows/cd.yml`. Treat `VITE_*` settings as browser-visible; the inspected prediction configuration is a service URL.
+- The wind loader uses restricted weights loading, metadata checks and strict state restoration (`ml/wind_inference.py:107–128`). These checks do not establish artifact origin.
+- Relevant Leaflet paths insert a storm name using text content and escape a landfall name before HTML interpolation (`src/LiveMap.tsx:166–169,251–262`). The feed URL is used in a link (`src/App.tsx:308`); explicitly validate its protocol and provider host. No exploitable XSS was demonstrated.
+- No application SQL query or database integration was identified. SQL injection and database tenant policies therefore had no implementation to assess. No customer isolation, penetration-test or production perimeter result is implied by this review.
