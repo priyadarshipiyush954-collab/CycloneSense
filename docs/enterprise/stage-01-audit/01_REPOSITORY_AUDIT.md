@@ -6,7 +6,7 @@ Audited revision: `987261d1860856e13392bf919a5f78375e1a00b1` (local `main`). Rep
 
 | Command | Local result |
 |---|---|
-| `pwd` | `C:\Users\piyus_4jvzbh\Documents\Codex\2026-11-11\plugin-marketplace-add-egonex-ai-understand\work\CycloneSense` |
+| `pwd` | `<local checkout>/CycloneSense` |
 | `git remote -v` | Origin fetch and push: `https://github.com/priyadarshipiyush954-collab/CycloneSense.git`. Fetch uses `blob:none`. |
 | `git branch --show-current` | `main` |
 | `git status --short` | Empty at the start and end of discovery. |
