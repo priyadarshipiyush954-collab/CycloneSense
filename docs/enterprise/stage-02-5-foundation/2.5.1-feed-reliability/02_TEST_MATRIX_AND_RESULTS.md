@@ -9,7 +9,7 @@ Commands ran from the repository root with the existing npm lockfile on Windows.
 | npm.cmd run test:web (loopback permitted, final build sources) | 0 | 79 passed, 0 failed, 0 skipped. No live provider dependency. |
 | npm.cmd run typecheck | 0 | TypeScript no-emit check passed. |
 | npm.cmd run build | 0 | Vite client and esbuild server bundle built. |
-| node tests/feedBrowserSmoke.mjs | 0 | Production client rendered all six synthetic scenarios in headless Microsoft Edge. Set CHROMIUM_BIN to the installed browser path before running; build first. |
+| node tests/feedBrowserSmoke.mjs | 0 | Headless Microsoft Edge rendered six synthetic scenarios in the implementation run and all eight in the verification run. Set CHROMIUM_BIN to the installed browser path and build first. |
 
 ## Coverage
 
@@ -18,3 +18,9 @@ Commands ran from the repository root with the existing npm lockfile on Windows.
 - `tests/feedBrowserSmoke.mjs` runs a temporary loopback static/fixture server and an isolated headless profile. Content Security Policy blocks external page requests. DOM assertions passed for unavailable, healthy with event, partial, stale, confirmed-empty and unconfirmed-empty. They inspect unknown-count and empty-state text and actual Leaflet tooltip/list labels. Healthy and confirmed-absence cases are synthetic contract capabilities, not GDACS guarantees.
 - Original defect regression: the unavailable DOM must contain “Current count unknown” and cannot contain the old zero badge, zero worldwide gauge or false strength empty message. Evidence is DOM assertions, not screenshots.
 - Existing web suites include GDACS event/track parsing, weather, hindcast, trajectory and proxy contracts. Python routes were unchanged; Python tests were outside this check. The echo-only npm lint script is not a passing lint gate. No live API, deployment or meteorological validation was performed.
+
+## Verification after PR #51
+
+On 2026-12-12, the implementation tree matched merge commit `fd1c7eee873ad9845156518f88e962bd41b2b95c`. The full web suite passed again with 79 passed, zero failed and zero skipped. Both type checking and the production build exited 0.
+
+The browser run repeated the original six scenarios and exercised two additional API responses. An unevaluated feed displayed “GDACS status not established” and “Current count unknown.” After a failed refresh of a previously confirmed empty snapshot, the dashboard displayed “Current count unknown” and labeled the worldwide gauge “0. Last-known events.” Neither response rendered “0 active.” All eight DOM checks passed against the production bundle using local fixtures.

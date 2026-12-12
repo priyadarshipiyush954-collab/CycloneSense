@@ -8,4 +8,12 @@ Cold starts, evictions and separate serverless instances can see different histo
 
 The dashboard does not request a fresh experimental track for last-known selected reports. Historical replay is independently labelled. This change does not redesign or scientifically validate trajectory inference. No live provider outage was induced.
 
+## Map legend design-hook exception
+
+The top border of `.tj-legend i` in `src/styles.css` draws an 18-pixel track sample on a zero-height element. Its solid and dashed variants distinguish observed and forecast tracks. The Impeccable `border-accent-on-rounded` finding at line 256 classifies this as a card accent. The declaration predates Stage 2.5.1 and its rendering is intentional.
+
+The workspace hook configuration outside this repository pairs that one rule with value `*` and the exact path to this checkout’s `src/styles.css`. The finding supplies no specific value. This is the narrowest configuration matcher documented by the installed hook. It also masks future matches of the same rule elsewhere in this stylesheet, so review new rounded cards here manually. Other rules and files retain their checks.
+
+The engine also supports a narrower inline `impeccable-disable-next-line` comment. The installed hook guidance prefers configuration for files maintained in the repository. The existing file-scoped exception was retained. This PR adds no CSS change or shared hook setting.
+
 **Rollback:** revert the implementation commit through normal review and rebuild both adapters and the client together. Clear old HTTP caches on a future controlled release if relevant. Reverting the full client would restore the known misleading badges; withhold the affected panels or keep the explicit unknown-count handling until a replacement is verified. No migrations or data repair are required.
