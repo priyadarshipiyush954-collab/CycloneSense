@@ -1,0 +1,15 @@
+# ML system architecture
+
+Model A is unavailable in the audited tree. The Vercel wind function returns 503 and the FastAPI service requires a separately supplied artifact (`api/predict/wind.ts:11`, `ml/wind_inference.py:107–128`). Recalculation from archived rows gave **16.424 knots MAE across 334 predictions and 15 storms**. This reproduced arithmetic, not the experiment. The original dataset indexes were unavailable in the sparse checkout; dataset and artifact custodians remain unconfirmed. See the [Stage 1 ML audit](../stage-01-audit/05_ML_MODEL_AUDIT.md).
+
+| Capability | Required input and output | Withholding condition |
+|---|---|---|
+| Structure | Validated sensor/channel/crop and morphology labels → versioned experimental class scores. | Seven class names and heuristic image statistics in `app/main.py:42–76` do not validate a trained classifier or learned explanation. Keep heuristic method explicit. |
+| Wind | Compatible image, preprocessing version and approved weights → raw wind in knots, display value and QC flags. | Missing/invalid artifact: capability unavailable and inference 503. Keep optional pressure-derived comparison separate. No substituted score. |
+| Track | Ordered, timed position/intensity fixes → experimental lead-wise trajectory and metadata. | Reject unsupported basin, cadence or stale inputs. Label imputation and motion extrapolation. Empirical error radius is not probability coverage. |
+
+**Lifecycle.** Separate model identity, immutable version and serving approval. Register remote dataset manifests, source rights, image/label pairing offsets, storm IDs, split membership, hashes, seed, config, dependency lock, code revision, preprocessing version, model card and evaluation report. The registry points to a digest-addressed object. An authorized custodian supplies a verified manifest before any loading; verify format, signature or trusted digest and compatibility. Prefer the existing data-only NumPy path. Exclude unrestricted torch deserialization from serving (`ml/trajectory_model.py:194`). Bound uploads and worker resources.
+
+**Evaluation.** Split by storm across pretraining and fine-tuning; freeze an unseen later period before model selection. Test as-known inputs, not revised future best tracks. Compare wind to a train-mean baseline and tracks to persistent motion at matched leads; compare with issued forecasts only with matched timestamps and units. Report event counts, raw negatives, nonfinite values, imputation, uncertainty by storm and per-lead coverage. Rare intense storms and sensor shift limit generalization. No clinical-style or operational certification is implied.
+
+**Acceptance and rollback.** Named scientific owner must approve operating domain and release evidence; both are currently open. Test unavailable, corrupt, incompatible, out-of-domain and nonfinite cases using safe fixtures. Monitor drift, withheld outputs, latency and eventual errors. Roll back a registry pointer or disable a task. Historical predictions retain their actual model/input hashes. No training is authorized by this design.

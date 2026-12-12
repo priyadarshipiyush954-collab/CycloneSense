@@ -1,0 +1,17 @@
+# Security and multi-tenancy
+
+Stage 1 found public prediction handlers, broad FastAPI CORS, inconsistent upload bounds and a local unrestricted checkpoint fallback. See `app/main.py:63–97`, `app/schemas.py:78–84`, `ml/trajectory_model.py:194`. Before customer assets enter the system, treat browsers, incoming feeds, uploads and worker job payloads as untrusted.
+
+| Boundary | Proposed control | Required evidence |
+|---|---|---|
+| Identity | Managed OIDC authorization code with PKCE, verified issuer/audience/state/nonce, HTTP-only secure cookie, CSRF checks and short sessions. Machine clients use scoped expiring keys with stored verifiers. | Bad callback, revoked key, logout and changed membership tests. Secret manager supplies server credentials; browser receives no provider secrets. |
+| Tenant data | Server authorizes every action. Viewer reads; analyst revises sites and requests assessments; org admin manages members/keys. Separate source steward and model approver roles. | Default-deny row-level security, composite tenant FKs, non-owner DB role without bypass, separate migrations role. Test direct IDs, lists, joins, exports and background jobs against a second tenant. |
+| Execution context | Bind verified org per DB transaction, reset pooled connections; pass job ID and re-resolve tenant/permission at execution. Include tenant and entitlement in cache keys. | Alternate tenants on one pooled connection and worker. Expired membership fails before object download. |
+| Uploads and artifacts | Limit bytes before buffering; bound decoded pixels, request history, execution time, egress and parallelism. Pin and validate trusted model manifest. | Oversize and digest-mismatch fixtures fail before expensive inference. No execution of untrusted model files. |
+| Feed integrity | Restrict providers, validate TLS, issuer, schema, times and revisions. Preserve permitted originals. | Quarantine malformed corrections; duplicate bytes cannot create duplicate operational alerts. |
+| Storage, reporting and delivery | Encryption in transit and at rest; private objects, short-lived download tokens, recipient checks, minimal notification content. | Deny cross-tenant object reads; redact sensitive coordinates, tokens and uploads from operational logs. |
+| Recovery | Separate backup credentials, encrypted backups and isolated timed restore. Audit privileged actions and alert on access denials, delivery failures, stale feeds and model unavailability. | Restore database and referenced object versions together; verify a historical report and authorization rules. |
+
+**Open policy decisions.** Retention must reconcile source rights, customer instructions, deletion/export obligations, security logs, backup expiry and legal holds. Obtain professional review of applicable Indian DPDP obligations and commencement dates, CERT-In incident reporting/log requirements, regional hosting, cross-border processing and operator-specific restrictions on site geometry. No legal conclusion or fixed retention term is adopted. [DPDP rules](https://www.meity.gov.in/documents/act-and-policies/digital-personal-data-protection-rules-2025-gDOxUjMtQWa) · [CERT-In directions](https://www.cert-in.org.in/PDF/CERT-In_Directions_70B_28.04.2022.pdf)
+
+RLS supplements application authorization; it does not decide whether a viewer can promote a model or redistribute a product. Run policy tests on real PostgreSQL with production-equivalent app roles. Gate private API availability on passing those tests.
