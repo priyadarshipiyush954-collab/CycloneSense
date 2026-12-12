@@ -69,6 +69,7 @@ interface Props {
   showLabels: boolean;
   showStorms: boolean;
   showTrajectory: boolean;
+  markerLabel: string;
   cyclones: ActiveCyclone[];
   selectedId: string | null;
   onSelect: (id: string) => void;
@@ -82,7 +83,7 @@ interface Props {
   onTileProblem: (problem: boolean) => void;
 }
 
-export function LiveMap({ layer, variant, under, time, opacity, showCoast, showLabels, showStorms, showTrajectory, cyclones, selectedId, onSelect, pastTrack, forecast, actualTrack, view, onTileProblem }: Props) {
+export function LiveMap({ layer, variant, under, time, opacity, showCoast, showLabels, showStorms, showTrajectory, markerLabel, cyclones, selectedId, onSelect, pastTrack, forecast, actualTrack, view, onTileProblem }: Props) {
   const el = useRef<HTMLDivElement>(null);
   const map = useRef<L.Map | null>(null);
   const sat = useRef<L.TileLayer | null>(null);
@@ -165,10 +166,10 @@ export function LiveMap({ layer, variant, under, time, opacity, showCoast, showL
           html: `<div class="cy-pin${c.nio ? " nio" : ""}${c.id === selectedId ? " sel" : ""}" style="--c:${color}"><i></i><b></b></div>` }),
       }).on("click", () => onSelect(c.id)).addTo(markers.current!);
       const name = document.createElement("span"); // textContent, so a feed name can never inject HTML
-      name.textContent = c.name;
+      name.textContent = markerLabel + ": " + c.name;
       mk.bindTooltip(name, { permanent: true, direction: "right", offset: [14, 0] });
     }
-  }, [cyclones, selectedId, showStorms, onSelect]);
+  }, [cyclones, markerLabel, selectedId, showStorms, onSelect]);
 
   // Observed track, cone of uncertainty, forecast path, then the labelled waypoints.
   // Everything is rebuilt from scratch each time, so layers cannot accumulate across
