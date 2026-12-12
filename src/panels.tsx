@@ -33,13 +33,13 @@ export const Card = ({ id, title, icon, aside, i = 0, className = "", children }
 );
 
 /** Ring gauge: value out of max, with a label. `max` is the scale's top, shown in the caption. */
-export function Gauge({ value, max, text, label, caption, color }: { value: number; max: number; text: string; label: string; caption: string; color: string }) {
-  const r = 30, c = 2 * Math.PI * r, k = Math.max(0, Math.min(1, value / max));
+export function Gauge({ value, max, text, label, caption, color }: { value: number | null; max: number; text: string; label: string; caption: string; color: string }) {
+  const r = 30, c = 2 * Math.PI * r, k = Math.max(0, Math.min(1, (value ?? 0) / max));
   return (
     <div className="gauge" role="img" aria-label={`${label}: ${text}. ${caption}`}>
       <svg viewBox="0 0 80 80">
         <circle cx="40" cy="40" r={r} fill="none" stroke="var(--line)" strokeWidth="7" />
-        <circle cx="40" cy="40" r={r} fill="none" stroke={color} strokeWidth="7" strokeLinecap="round" strokeDasharray={c} strokeDashoffset={c * (1 - k)} transform="rotate(-90 40 40)" className="arc" />
+        {value !== null && <circle cx="40" cy="40" r={r} fill="none" stroke={color} strokeWidth="7" strokeLinecap="round" strokeDasharray={c} strokeDashoffset={c * (1 - k)} transform="rotate(-90 40 40)" className="arc" />}
         <text x="40" y="45" textAnchor="middle" className="g-val">{text}</text>
       </svg>
       <b>{label}</b>

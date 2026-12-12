@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
-import type { ActiveCycloneResult, ActiveCyclone } from "../server/gdacs";
+import { describeFeed, failureOf, feedResult, readFeed, type ActiveCycloneResult, type ActiveCyclone } from "../shared/cycloneFeed";
 import { LiveMap, PLACES } from "./LiveMap";
 import { LAYERS, iso, resolveNrt, slotAt, type Variant } from "./gibs";
 import { fetchWeather, type Weather } from "./weather";
@@ -41,7 +41,7 @@ function Reveal({ children, delay = 0 }: { children: ReactNode; delay?: number }
 }
 
 export function App() {
-  const [feed, setFeed] = useState<ActiveCycloneResult | null>(null);
+  const [received, setFeed] = useState<ActiveCycloneResult | null>(null);
   const [nrt, setNrt] = useState<{ variant: Variant; delayMin: number } | null | "loading">("loading");
   const [layerId, setLayerId] = useState(LAYERS[0].id);
   const [step, setStep] = useState(0); // frames back from the newest image
@@ -74,9 +74,12 @@ export function App() {
   const n = useRef(0);
   const fly = useCallback((center: [number, number], zoom: number) => setView({ center, zoom, n: ++n.current }), []);
 
-  const nioList = feed?.cyclones.filter((c) => c.nio) ?? [];
-  const elsewhere = feed?.cyclones.filter((c) => !c.nio) ?? [];
-  const all = feed?.cyclones ?? [];
+  const feed = received && feedResult(received.lastKnown, received.cyclones, received.lastAttempt, failureOf(received), Date.now());
+  const history = !!feed?.lastKnown && (feed.state === "stale" || failureOf(feed) !== null);
+  const recordLabel = history ? "Last-known" : "Reported";
+  const all = feed?.cyclones ?? []; // Iteration only; confirmed counts come from currentCount.
+  const nioList = all.filter((c) => c.nio);
+  const elsewhere = all.filter((c) => !c.nio);
   const sel = all.find((c) => c.id === selectedId) ?? nioList[0] ?? elsewhere[0] ?? null;
   const demoStorm: DemoStorm | null = demoSet?.storms.find((storm) => storm.name === demoName) ?? null;
   const demoIndex = demoStart ?? demoStorm?.default_start_index ?? null;
@@ -101,13 +104,39 @@ export function App() {
 
   useEffect(() => { resolveNrt(LAYERS.find((l) => l.kind === "nrt")!).then(setNrt); }, []);
   useEffect(() => {
-    const load = () => fetch("/api/active-cyclones").then((r) => r.json()).then(setFeed)
-      .catch(() => setFeed({ ok: false, fetchedAt: null, cyclones: [], source: "" }));
-    load();
+    const controller = new AbortController();
+    let busy = false;
+    const load = async () => {
+      if (busy) return;
+      busy = true;
+      const attempted = new Date().toISOString();
+      let failure: "network_error" | "provider_http" | "invalid_json" | "invalid_schema" = "network_error";
+      try {
+        const response = await fetch("/api/active-cyclones", { signal: AbortSignal.any([controller.signal, AbortSignal.timeout(18_000)]) });
+        if (!response.ok) { failure = "provider_http"; throw new Error("Feed request failed"); }
+        failure = "invalid_json";
+        const body: unknown = await response.json();
+        failure = "invalid_schema";
+        const next = readFeed(body, Date.now());
+        if (!controller.signal.aborted) setFeed(prev => !next.lastKnown && prev?.lastKnown && next.state === "unavailable"
+          ? feedResult(prev.lastKnown, prev.cyclones, next.lastAttempt, failureOf(next), Date.now()) : next);
+      } catch {
+        if (!controller.signal.aborted) setFeed(prev => feedResult(prev?.lastKnown ?? null, prev?.cyclones ?? [], attempted, failure, Date.now()));
+      } finally { busy = false; }
+    };
+    void load();
     const t = setInterval(load, 10 * 60_000);
-    return () => clearInterval(t);
+    return () => { controller.abort(); clearInterval(t); };
   }, []);
   useEffect(() => { const t = setInterval(() => setClock(new Date()), 30_000); return () => clearInterval(t); }, []);
+
+  useEffect(() => {
+    if (!received?.freshnessDeadline) return;
+    const delay = Date.parse(received.freshnessDeadline) - Date.now();
+    if (delay <= 0) return;
+    const timer = setTimeout(() => setClock(new Date()), delay);
+    return () => clearTimeout(timer);
+  }, [received]);
 
   // The demo storms are a committed static file, so this cannot fail the live dashboard.
   useEffect(() => {
@@ -147,7 +176,7 @@ export function App() {
   // and the API reports that it had to pad the input.
   useEffect(() => {
     if (demoName) return; // a hindcast is on screen; leave it alone
-    if (!sel) { setPastTrack([]); setActualTrack([]); setFc({ s: "idle" }); return; }
+    if (!sel || history) { setPastTrack([]); setActualTrack([]); setFc({ s: "idle" }); return; }
     const ctl = new AbortController();
     setPastTrack([]);
     setActualTrack([]);
@@ -159,7 +188,7 @@ export function App() {
         const query = new URLSearchParams({ eventId: sel.id });
         if (sel.episodeId) query.set("episodeId", sel.episodeId);
         const body = await fetch(`/api/cyclone-track?${query}`, { signal: ctl.signal }).then((r) => r.json());
-        observed = Array.isArray(body?.track?.observed) ? body.track.observed : [];
+        observed = body?.ok && !body.stale && Array.isArray(body?.track?.observed) ? body.track.observed : [];
         if (observed.length) setPastTrack(trackLatLngs(observed));
       } catch { /* no track geometry: fall back to the reported centre below */ }
       const observations = observed.length
@@ -172,7 +201,7 @@ export function App() {
       }
     })();
     return () => ctl.abort();
-  }, [demoName, sel?.id, sel?.episodeId, sel?.lat, sel?.lon, sel?.windKt, sel?.name]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [demoName, history, sel?.id, sel?.episodeId, sel?.lat, sel?.lon, sel?.windKt, sel?.name]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { const t = setTimeout(() => fly([17, 82], 4), 300); return () => clearTimeout(t); }, [fly]); // the opening fly-in
 
   // Weather for the chosen city, refreshed every 15 minutes.
@@ -223,11 +252,7 @@ export function App() {
 
   const strongest = [...all].sort((a, b) => (b.windKt ?? 0) - (a.windKt ?? 0))[0];
   const alertCount = (a: string) => all.filter((c) => c.alert === a).length;
-  const status =
-    feed === null ? "Checking the live cyclone feed…"
-    : !feed.ok ? "The live cyclone feed is unavailable right now. Check the IMD bulletin."
-    : (nioList.length ? `${nioList.length} active in the Bay of Bengal or Arabian Sea: ${nioList.map((c) => c.name).join(", ")}.` : "No active cyclone in the Bay of Bengal or Arabian Sea right now.")
-      + (elsewhere.length ? ` ${elsewhere.length} elsewhere in the world, strongest ${strongest.name}${strongest.windKt ? ` at ${strongest.windKt} kt` : ""}.` : "");
+  const status = describeFeed(feed);
   const w = wx.s === "ok" ? wx.w : null;
 
   return (
@@ -252,18 +277,18 @@ export function App() {
             <datalist id="places">{[...PLACES.map((p) => p[0]), ...all.map((c) => c.name)].map((x) => <option key={x} value={x} />)}</datalist>
             {miss && <span className="miss" role="status">No match</span>}
           </form>
-          <div className="live" title="Time of the last clock update"><i className="dot" />LIVE<b>{clock.toISOString().slice(11, 16)} UTC</b></div>
+          <div className="live" title="Dashboard clock"><i className="dot" />UTC clock<b>{clock.toISOString().slice(11, 16)} UTC</b></div>
           <a className="btn" href="https://mausam.imd.gov.in/" target="_blank" rel="noreferrer"><Icon name="bell" size={16} />Official warnings</a>
         </header>
 
-        <p className="summary card" style={{ ["--i" as string]: 0 }}><b>Situation summary</b> {status} <small>Generated from the live feed, not a forecast.</small></p>
+        <p className="summary card" style={{ ["--i" as string]: 0 }}><b>Situation summary</b> {status} <small>GDACS event awareness. Refer to IMD for official warnings.</small></p>
 
         <div className="grid">
           <Card id="map" title="Live satellite map" icon="map" i={1} className="map-card" aside={<span className="pill">{layer.label}</span>}>
             <div className="map-wrap">
               <LiveMap layer={layer} variant={variant} under={under} time={time} opacity={opacity} showCoast={showCoast} showLabels={showLabels} showStorms={showStorms}
-                showTrajectory={showTrajectory} pastTrack={pastTrack} forecast={fc.s === "ok" ? fc.f : null} actualTrack={actualTrack}
-                cyclones={all} selectedId={sel?.id ?? null} onSelect={setSelectedId} view={view} onTileProblem={onTileProblem} />
+                showTrajectory={showTrajectory && (!history || !!demoName)} pastTrack={pastTrack} forecast={fc.s === "ok" ? fc.f : null} actualTrack={actualTrack}
+                markerLabel={recordLabel} cyclones={all} selectedId={sel?.id ?? null} onSelect={setSelectedId} view={view} onTileProblem={onTileProblem} />
               <details className="layers" open={layersOpen}>
                 <summary><Icon name="layers" size={16} />Layers</summary>
                 <div role="radiogroup" aria-label="Satellite layer">
@@ -277,10 +302,10 @@ export function App() {
                 <label className="slider">Imagery opacity<input type="range" min="0.2" max="1" step="0.05" value={opacity} onChange={(e) => setOpacity(+e.target.value)} /></label>
                 <label className="chk"><input type="checkbox" checked={showCoast} onChange={(e) => setShowCoast(e.target.checked)} />Coastlines</label>
                 <label className="chk"><input type="checkbox" checked={showLabels} onChange={(e) => setShowLabels(e.target.checked)} />City and sea names</label>
-                <label className="chk"><input type="checkbox" checked={showStorms} onChange={(e) => setShowStorms(e.target.checked)} />Cyclone markers</label>
+                <label className="chk"><input type="checkbox" checked={showStorms} onChange={(e) => setShowStorms(e.target.checked)} />{recordLabel} cyclone markers</label>
                 <label className="chk"><input type="checkbox" checked={showTrajectory} onChange={(e) => setShowTrajectory(e.target.checked)} />Track and forecast cone</label>
               </details>
-              {showTrajectory && fc.s === "ok" && (
+              {showTrajectory && (!history || !!demoName) && fc.s === "ok" && (
                 <ul className="tj-legend" aria-label="Track legend">
                   <li><i className="observed" />Observed track</li>
                   <li><i className="forecast" />Model forecast</li>
@@ -297,7 +322,7 @@ export function App() {
                   card describing a different, live one belongs to a different picture. */}
               {sel && !demoName && (
                 <div className="storm" aria-live="polite">
-                  <div className="s-head"><b>{sel.name}</b><span className="alert" style={{ background: ALERT_COLOR[sel.alert] ?? "var(--mute)" }}>{ALERT_TEXT[sel.alert] ?? sel.alert}</span></div>
+                  <div className="s-head"><b>{recordLabel}: {sel.name}</b><span className="alert" style={{ background: ALERT_COLOR[sel.alert] ?? "var(--mute)" }}>{ALERT_TEXT[sel.alert] ?? sel.alert}</span></div>
                   <dl>
                     <dt>Location</dt><dd>{sel.nio ? "Bay of Bengal / Arabian Sea" : "Outside the North Indian Ocean"}</dd>
                     <dt>Wind</dt><dd>{sel.windKt ? `${sel.windKt} kt (${kmh(sel.windKt)} km/h)` : "not reported"}</dd>
@@ -313,17 +338,14 @@ export function App() {
           </Card>
 
           <div className="rail">
-            <Card id="alerts" title="Storm alerts" icon="bell" i={2} aside={<span className="pill">{all.length} active</span>}>
-              {feed === null && <p className="muted">Loading…</p>}
-              {feed && !feed.ok && <p className="warn">The live cyclone feed could not be reached. Please check the IMD bulletin.{feed.error && <small> Reason: {feed.error}</small>}</p>}
-              {feed?.ok && all.length === 0 && <p className="muted">No active tropical cyclones are reported anywhere right now.</p>}
-              {feed?.ok && nioList.length === 0 && all.length > 0 && <p className="muted">None in the Bay of Bengal or Arabian Sea.</p>}
+            <Card id="alerts" title="Storm alerts" icon="bell" i={2} aside={<span className="pill">{feed?.currentCount != null ? feed.currentCount + " active" : "Current count unknown"}</span>}>
+              <p role="status">{status}</p>
               <ul className="alerts">
                 {[...nioList, ...elsewhere].map((c) => (
                   <li key={c.id}>
                     <button onClick={() => pick(c)} aria-pressed={sel?.id === c.id}>
                       <i style={{ background: ALERT_COLOR[c.alert] ?? "var(--mute)" }} />
-                      <span><b>{c.name}</b><small>{ALERT_TEXT[c.alert] ?? c.alert}{c.windKt ? `, ${c.windKt} kt` : ""}{c.nio ? ", near India" : ""}</small></span>
+                      <span><b>{recordLabel}: {c.name}</b><small>{ALERT_TEXT[c.alert] ?? c.alert}{c.windKt ? `, ${c.windKt} kt` : ""}{c.nio ? ", near India" : ""}</small></span>
                     </button>
                   </li>
                 ))}
@@ -391,12 +413,12 @@ export function App() {
                   )}
                 </div>
               )}
-              {!sel && !demoStorm && <p className="muted">No live storm is active. Pick a historical storm above to see a forecast.</p>}
+              {!sel && !demoStorm && <p className="muted">No reported storm selected. Pick a historical storm above to see a forecast.</p>}
               {forecastLabel && fc.s === "loading" && <p className="muted">Forecasting {forecastLabel}…</p>}
               {forecastLabel && fc.s === "err" && (
                 <p className="warn">No forecast for {forecastLabel}.<small> Reason: {fc.msg}</small></p>
               )}
-              {fc.s === "ok" && (
+              {fc.s === "ok" && (!history || !!demoName) && (
                 <>
                   <p className="tj-region">
                     {fc.f.region} · started from {formatPosition(fc.f.current_metrics.lat, fc.f.current_metrics.lon)}
@@ -489,15 +511,15 @@ export function App() {
 
             <Card title="Live indicators" icon="dash" i={5}>
               <div className="gauges">
-                <Gauge value={strongest?.windKt ?? 0} max={180} text={strongest?.windKt ? String(strongest.windKt) : "–"} label="Strongest wind" caption="knots, scale to 180" color="var(--blue)" />
-                <Gauge value={nioList.length} max={5} text={String(nioList.length)} label="Near India" caption="active storms" color="var(--orange)" />
-                <Gauge value={all.length} max={10} text={String(all.length)} label="Worldwide" caption="active storms" color="var(--teal)" />
+                <Gauge value={strongest?.windKt ?? null} max={180} text={strongest?.windKt ? String(strongest.windKt) : "–"} label={recordLabel + " strongest wind"} caption="knots, scale to 180" color="var(--blue)" />
+                <Gauge value={feed?.lastKnown ? nioList.length : null} max={5} text={feed?.lastKnown ? String(nioList.length) : "—"} label="Near India" caption={recordLabel + " events"} color="var(--orange)" />
+                <Gauge value={feed?.lastKnown?.reportedCount ?? null} max={10} text={feed?.lastKnown ? String(all.length) : "—"} label="Worldwide" caption={recordLabel + " events"} color="var(--teal)" />
                 <Gauge value={isNrt ? delayMin : step} max={isNrt ? 360 : 7} text={isNrt ? `${delayMin}m` : `${step}d`} label="Image age" caption={isNrt ? "behind real time" : "days back"} color="var(--violet)" />
               </div>
             </Card>
 
-            <Card title="Storm strength" icon="storm" i={6} aside={<span className="pill">{alertCount("Red")} red · {alertCount("Orange")} orange · {alertCount("Green")} green</span>}>
-              {all.length === 0 ? <p className="muted">No active storms to compare.</p> : (
+            <Card title={recordLabel + " storm strength"} icon="storm" i={6} aside={<span className="pill">{feed?.lastKnown ? recordLabel + ": " + alertCount("Red") + " red · " + alertCount("Orange") + " orange · " + alertCount("Green") + " green" : "Unknown"}</span>}>
+              {all.length === 0 ? <p className="muted">{status}</p> : (
                 <ul className="bars">
                   {[...all].sort((a, b) => (b.windKt ?? 0) - (a.windKt ?? 0)).map((c) => (
                     <li key={c.id}><span>{c.name}</span><div><i style={{ width: `${Math.min(100, ((c.windKt ?? 0) / 180) * 100)}%`, background: ALERT_COLOR[c.alert] ?? "var(--mute)" }} /></div><b>{c.windKt ? `${c.windKt} kt` : "n/a"}</b></li>

@@ -11,42 +11,31 @@ export {
   type TrackPoint,
 } from "./gdacsTrack.js";
 
-export interface ActiveCyclone {
-  id: string;
-  episodeId: string | null; // needed to ask GDACS for this storm's track geometry
-  name: string;
-  nio: boolean; // inside the North Indian Ocean box (Arabian Sea + Bay of Bengal)
-  alert: string; // Green | Orange | Red (GDACS humanitarian alert level, not an IMD category)
-  windKt: number | null;
-  lat: number;
-  lon: number;
-  from: string | null;
-  updated: string | null;
-  url: string | null;
-}
+import { feedResult, type ActiveCyclone, type ActiveCycloneResult, type Snapshot, type Failure } from "../shared/cycloneFeed.js";
+export type { ActiveCyclone, ActiveCycloneResult } from "../shared/cycloneFeed.js";
 
 // North Indian Ocean: Arabian Sea + Bay of Bengal (+ margin)
 const NIO = { minLat: 0, maxLat: 32, minLon: 40, maxLon: 100 };
 
-function isCurrent(p: any): boolean {
+function isCurrent(p: any, now: number): boolean {
   if (p.iscurrent !== undefined) return String(p.iscurrent) === "true";
-  const ended = Date.parse(p.todate);
-  return Number.isFinite(ended) && Date.now() - ended < 3 * 86_400_000;
+  const ended = Date.parse(isoTime(p.todate) ?? "");
+  return Number.isFinite(ended) && now - ended < 3 * 86_400_000;
 }
 
-export function parseActiveCyclones(geojson: any): ActiveCyclone[] {
+export function parseActiveCyclones(geojson: any, now = Date.now()): ActiveCyclone[] {
   const features: any[] = Array.isArray(geojson?.features) ? geojson.features : [];
   const byEvent = new Map<string, ActiveCyclone>();
 
   for (const f of features) {
     const p = f?.properties ?? {};
-    if (p.eventtype !== "TC" || !isCurrent(p)) continue;
+    if (p.eventtype !== "TC" || !isCurrent(p, now)) continue;
     if (f?.geometry?.type !== "Point") continue;
     // A TC event also carries track/cone/first/last points; only the centroid is the current position.
     if (p.Class && p.Class !== "Point_Centroid") continue;
 
-    const [lon, lat] = f.geometry.coordinates ?? [];
-    if (typeof lat !== "number" || typeof lon !== "number") continue;
+    if (!validPosition(f.geometry.coordinates)) continue;
+    const [lon, lat] = f.geometry.coordinates;
 
     const raw = Number(p.severitydata?.severity);
     const knots = /kn|kt/i.test(String(p.severitydata?.severityunit ?? "")) ? raw : raw / 1.852;
@@ -60,9 +49,9 @@ export function parseActiveCyclones(geojson: any): ActiveCyclone[] {
       windKt: Number.isFinite(knots) && knots > 0 ? Math.round(knots) : null,
       lat,
       lon,
-      from: p.fromdate ?? null,
-      updated: p.datemodified ?? null,
-      url: p.url?.report ?? p.url?.details ?? null,
+      from: isoTime(p.fromdate),
+      updated: isoTime(p.datemodified),
+      url: safeUrl(p.url?.report ?? p.url?.details),
     });
   }
   // North Indian Ocean storms first, then strongest first
@@ -70,38 +59,78 @@ export function parseActiveCyclones(geojson: any): ActiveCyclone[] {
 }
 
 // Documented search endpoint (no key). There is no "active only" filter, so ask for the last 10 days and keep current ones.
-const gdacsUrl = () =>
+const gdacsUrl = (now: number) =>
   "https://www.gdacs.org/gdacsapi/api/events/geteventlist/SEARCH?eventlist=TC&alertlevel=green;orange;red&pagesize=100&fromdate=" +
-  new Date(Date.now() - 10 * 86_400_000).toISOString().slice(0, 10);
-const TTL_MS = 10 * 60 * 1000;
-let cache: { at: number; data: ActiveCyclone[] } | null = null;
+  new Date(now - 10 * 86_400_000).toISOString().slice(0, 10);
 
-export interface ActiveCycloneResult {
-  ok: boolean;
-  stale?: boolean;
-  fetchedAt: string | null;
-  cyclones: ActiveCyclone[];
-  source: string;
-  error?: string;
+function safeUrl(value: unknown): string | null {
+  return typeof value === "string" && /^https?:\/\//i.test(value) ? value : null;
+}
+function isoTime(value: unknown): string | null {
+  if (typeof value !== "string" || !/^\d{4}-\d\d-\d\dT\d\d:\d\d/.test(value)) return null;
+  const ms = Date.parse(/(?:Z|[+-]\d\d:\d\d)$/i.test(value) ? value : value + "Z");
+  return Number.isFinite(ms) ? new Date(ms).toISOString() : null;
+}
+function validPosition(coords: unknown): boolean {
+  return Array.isArray(coords) && typeof coords[0] === "number" && Math.abs(coords[0]) <= 180
+    && typeof coords[1] === "number" && Math.abs(coords[1]) <= 90;
+}
+function validCollection(value: any): boolean {
+  return value?.type === "FeatureCollection" && Array.isArray(value.features) && value.features.every((f: any) => {
+    if (f?.type !== "Feature" || typeof f.properties?.eventtype !== "string"
+      || !["Point", "MultiPoint", "LineString", "MultiLineString", "Polygon", "MultiPolygon"].includes(f.geometry?.type)
+      || !Array.isArray(f.geometry.coordinates)) return false;
+    const p = f.properties;
+    if (p.eventtype !== "TC" || f.geometry.type !== "Point" || (p.Class && p.Class !== "Point_Centroid")) return true;
+    return validPosition(f.geometry.coordinates) && (p.iscurrent === undefined ? isoTime(p.todate) !== null
+      : ["true", "false"].includes(String(p.iscurrent)));
+  });
 }
 
-export async function getActiveCyclones(): Promise<ActiveCycloneResult> {
-  const source = "GDACS (gdacs.org)";
-  if (cache && Date.now() - cache.at < TTL_MS) {
-    return { ok: true, fetchedAt: new Date(cache.at).toISOString(), cyclones: cache.data, source };
+const MINUTE = 60_000;
+const configuredAge = Number(process.env.GDACS_FEED_MAX_AGE_MS);
+const defaultAge = Number.isSafeInteger(configuredAge) && configuredAge > 0 && configuredAge <= 86_400_000
+  ? configuredAge : 30 * MINUTE;
+
+export function createCycloneFeed({ request = fetch, clock = Date.now, ttl = 10 * MINUTE,
+  maxAge = defaultAge, cooldown = MINUTE, timeout = 12_000 } = {}) {
+  let snapshot: Snapshot | null = null;
+  let events: ActiveCyclone[] = [];
+  let attempted: number | null = null;
+  let failure: Failure | null = null;
+  let pending: Promise<void> | null = null;
+
+  async function refresh() {
+    attempted = clock();
+    const signal = AbortSignal.timeout(timeout);
+    try {
+      const response = await request(gdacsUrl(attempted), { signal, headers: { accept: "application/json" } });
+      if (!response.ok) { failure = "provider_http"; return; }
+      let body: unknown;
+      try { body = await response.json(); }
+      catch { failure = signal.aborted ? "provider_timeout" : "invalid_json"; return; }
+      if (!validCollection(body)) { failure = "invalid_schema"; return; }
+      const now = clock();
+      const accepted = parseActiveCyclones(body, now);
+      // The capped search lacks a verified completeness guarantee and a product-wide issue time.
+      const next: Snapshot = { receivedAt: new Date(now).toISOString(),
+        freshnessDeadline: new Date(now + maxAge).toISOString(), sourceTime: null,
+        complete: false, canAssertAbsence: false, reportedCount: accepted.length };
+      snapshot = next;
+      events = accepted;
+      failure = null;
+    } catch (error) {
+      failure = signal.aborted || (error instanceof Error && error.name === "TimeoutError") ? "provider_timeout" : "network_error";
+    }
   }
-  try {
-    const ctl = new AbortController();
-    const timer = setTimeout(() => ctl.abort(), 25_000); // GDACS answers in 6-8 s under load
-    const res = await fetch(gdacsUrl(), { signal: ctl.signal, headers: { accept: "application/json", "user-agent": "CycloneSense/1.0 (research project)" } });
-    clearTimeout(timer);
-    if (!res.ok) throw new Error(`GDACS responded ${res.status}`);
-    cache = { at: Date.now(), data: parseActiveCyclones(await res.json()) };
-    return { ok: true, fetchedAt: new Date(cache.at).toISOString(), cyclones: cache.data, source };
-  } catch (err) {
-    // Serve the last good answer (clearly marked) rather than nothing; never fabricate one.
-    if (cache) return { ok: true, stale: true, fetchedAt: new Date(cache.at).toISOString(), cyclones: cache.data, source };
-    console.error("active cyclone feed failed:", err);
-    return { ok: false, fetchedAt: null, cyclones: [], source, error: String((err as Error)?.message ?? err).slice(0, 200) };
-  }
+  return async function get(): Promise<ActiveCycloneResult> {
+    const now = clock();
+    const reusable = snapshot && !failure && now - Date.parse(snapshot.receivedAt) < ttl && now < Date.parse(snapshot.freshnessDeadline);
+    const backingOff = failure && attempted !== null && now - attempted < cooldown;
+    if (!pending && !reusable && !backingOff) pending = refresh().finally(() => { pending = null; });
+    if (pending) await pending;
+    return feedResult(snapshot, events, attempted === null ? null : new Date(attempted).toISOString(), failure, clock());
+  };
 }
+
+export const getActiveCyclones = createCycloneFeed();

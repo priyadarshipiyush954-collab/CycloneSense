@@ -17,7 +17,7 @@ async function startServer() {
   registerTrajectoryProxy(app);
 
   app.get("/api/active-cyclones", async (_req, res) => {
-    res.set("Cache-Control", "public, max-age=300");
+    res.set("Cache-Control", "no-store");
     res.json(await getActiveCyclones());
   });
 
