@@ -18,7 +18,7 @@ def main():
         import uvicorn
     except ImportError:
         print("[!] Uvicorn is required to run the Python server.")
-        print("    Install dependencies via: pip install -r requirements.txt")
+        print("    Install dependencies via: see README.md for the locked research profile")
         sys.exit(1)
 
     print(f"[*] Starting CycloneSense AI Python Engine on http://{args.host}:{args.port}")

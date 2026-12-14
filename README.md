@@ -26,19 +26,52 @@ endpoint answers by extrapolating the last observed motion vector and labels its
 `physics-extrapolation` rather than presenting it as a model result.
 
 ```bash
-npm ci
+npm ci --ignore-scripts --no-audit --no-fund
 npm run dev          # http://localhost:3000
-npm run build && npm start
+npm run build && NODE_ENV=production npm start
 npm run test:web     # feed parser, proxy and trajectory geometry tests
 npm run typecheck    # tsc --noEmit over src, server and tests
 ```
 
-The Research section includes a Model A wind estimator. Run the Python service alongside the web app with `python run_server.py --host 0.0.0.0 --port 8000`; the Node server proxies `/api/predict/wind` to `http://127.0.0.1:8000` by default. Set `PYTHON_API_URL` when the API runs elsewhere. For an integrated local stack, use `docker compose up --build` (packages the Model A checkpoint into the Python image). The root `Dockerfile` alone serves the website and proxy, so its Python API must be configured separately.
+### Local runtime guide
 
-The same Python service serves the trajectory forecaster at `POST /predict/trajectory`, proxied
-at `/api/predict/trajectory`. Checkpoints are gitignored, so a fresh clone has none and the
-endpoint runs its labelled extrapolation fallback. To train the real one on CPU in a few
-minutes (a global pre-train across all basins, then a North Indian Ocean fine-tune):
+Use Node 24.x (tested 24.20.0 with npm 12.2.0). Monitoring needs no Python or weights. On PowerShell use npm.cmd and set $env:NODE_ENV="production" before npm.cmd start for a built site. Leave NODE_ENV unset while installing build tools. The site listens on port 3000. Use /health for liveness, /ready for required files and /api/capabilities for the optional research service.
+
+Use uv 0.12.5 and CPython 3.12 (tested 3.12.14) on x86-64. Select trajectory, research or test. Each command below creates an isolated environment. Linux is a verification target pending CI.
+
+PowerShell
+
+~~~powershell
+$p = "trajectory"
+uv venv --python 3.12.14 "../cs254-$p"
+$exe = "../cs254-$p/Scripts/python.exe"
+uv pip sync --python $exe --only-binary :all: --require-hashes "requirements/locks/$p-windows.txt"
+uv pip check --python $exe
+& $exe scripts/check_trajectory.py
+~~~
+
+Linux
+
+~~~bash
+p=trajectory
+uv venv --python 3.12.14 "../cs254-$p"
+exe="../cs254-$p/bin/python"
+uv pip sync --python "$exe" --only-binary :all: --require-hashes "requirements/locks/$p-linux.txt"
+uv pip check --python "$exe"
+"$exe" scripts/check_trajectory.py
+~~~
+
+For research, repeat the setup through the dependency check with p set to research. Replace the last line with the selected interpreter running run_server.py --host 127.0.0.1 --port 8000. Express defaults to this address and accepts PYTHON_API_URL. The research service uses verified NumPy weights, with CPU PyTorch available when the NPZ is absent. Model A is unavailable even if an unapproved file is mounted. Keep /predict/wind disabled in that state.
+
+For regression, repeat through the check with p set to test. Use the [exact suites and environment notes](docs/enterprise/stage-02-5-foundation/2.5.4-reproducible-runtime/07_TEST_MATRIX_AND_RESULTS.md). Set CHROMIUM_BIN to the local Chromium or Edge executable before running node tests/feedBrowserSmoke.mjs after the build.
+
+Docker commands below are pending Linux verification. Start the monitoring image alone with docker compose up --build web or both with docker compose up --build. Check http://127.0.0.1:3000/ready and http://127.0.0.1:8000/capabilities when applicable. Stop with docker compose down.
+
+If installation fails, check node -v, the selected Python minor, wheel architecture, disk space and index access. Keep hashes enabled. Restore missing replay resources only from the trusted revision after checking for local edits. An unreachable research backend leaves monitoring available. For a rejected artifact, disable inference, verify the pin and restart after review. Where Docker is unavailable use native checks and record container validation as blocked. The [serverless check](docs/enterprise/stage-02-5-foundation/2.5.4-reproducible-runtime/05_VERCEL_RUNTIME_COMPATIBILITY.md) verifies a local selection only.
+
+### Separate research workflows
+
+The training examples below are outside runtime setup. Use a separate research workspace and output paths. Never overwrite serving artifacts.
 
 ```bash
 pip install -r requirements-dev.txt  # full ML stack plus test tools
@@ -46,7 +79,7 @@ python -m ml.train_trajectory --basins WP,SI,EP,SP --exclude-storms-in-basins NI
     --epochs 45 --batch-size 64 --checkpoint models/bob_trajectory_global.pt
 python -m ml.train_trajectory --basins NI --epochs 200 --lr 5e-4 --patience 60 \
     --init-from models/bob_trajectory_global.pt \
-    --checkpoint models/bob_trajectory_gru.pt
+    --checkpoint models/research_candidate.pt
 python -m pytest -q
 ```
 
@@ -54,17 +87,9 @@ The script prints per-lead validation error next to the straight-line baseline i
 beat, and refuses a two-stage run whose pre-train already saw the storms the fine-tune holds
 out. It beats that baseline at seven of eight leads and loses at +6 h.
 
-## 3. Deploying a shareable link
+## Serverless compatibility
 
-```bash
-npm i -g vercel && vercel login && vercel --prod
-```
-
-The forecast runs on Vercel without PyTorch: the trained weights are exported to
-`models/bob_trajectory_gru.npz` (544 KB) and served by a numpy-only forward pass, because
-torch is 534 MB against a 250 MB serverless limit. The wind estimator is the one feature
-that cannot deploy there, and it says so instead of failing vaguely. See
-`docs/DEPLOYMENT.md` for the Cloud Run route if you need the full PyTorch service.
+The selected trajectory function uses verified NPZ weights and NumPy. The serverless wind route reports unsupported inference. A Git push can create a preview, so check deployment policy before publishing any branch.
 See `docs/MODEL.md` for the architecture and the measured numbers, and `docs/API.md` for the
 request and response shapes.
 
@@ -99,19 +124,11 @@ Also runs in a Kaggle notebook (`--data-dir /kaggle/input/<dataset>`, GPU on). I
 `metrics.json` with test MAE/RMSE, category accuracy, per-category error, and the "predict the
 training mean" baseline to compare against. No horizontal flips (they mirror the rotation sense).
 
-## Tests
-
-```bash
-pytest tests
-npm run test:web
-npm run build
-```
-
 ## Model A wind inference
 
-`POST /predict/wind` accepts multipart form field `file` and serves the preserved checkpoint `models/multiyear45_resnet18_ir_weighted.pt`. It validates images (10 MB upload and 40 megapixel decode limits), converts to RGB, applies the deterministic training/evaluation preprocessing (`Resize(224)`, `ToTensor`, ImageNet normalization), and returns knots. `raw_prediction_kt` is the unmodified model output converted from `wind_kt / 100`; `application_prediction_kt` and compatibility alias `predicted_wind_kt` are independently bounded at zero for application display. A non-finite result or missing checkpoint returns an explicit service error. See [docs/API.md](docs/API.md) and [docs/INFERENCE.md](docs/INFERENCE.md).
+The wind route accepts a multipart file. With no approved Model A checkpoint it returns a structured service error. The image processing and raw versus bounded result contracts are tested with synthetic fixtures. Do not infer operational availability from the existence of an endpoint.
 
-The frontend posts to same-origin `/api/predict/wind`; Express streams the upload to FastAPI. For a static Vercel build, set `VITE_API_URL` at build time to a separately hosted FastAPI origin. No deployment is performed by this repository integration.
+The frontend posts to same-origin `/api/predict/wind`; Express streams the upload to FastAPI. For a static Vercel build, set `VITE_API_URL` at build time to a separately hosted FastAPI origin. Check the configured Git integration before pushing.
 
 ## Prepare an independent 2024+ holdout
 

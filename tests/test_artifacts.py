@@ -66,6 +66,9 @@ def test_link_escape(tmp_path):
     try:
         (root / SPEC.filename).symlink_to(target)
     except OSError:
+        import sys
+        if sys.platform.startswith("linux"):
+            raise
         pytest.skip("Symlink creation unavailable")
     with pytest.raises(policy.Rejected):
         policy.verified_bytes(root, SPEC)
@@ -230,3 +233,48 @@ def test_unexpected_inference_detail_is_private(monkeypatch):
     result = TestClient(api.app).post("/predict/trajectory", json={"cyclone_id": "fixture", "observations": FIX})
     assert result.status_code == 422
     assert "/private/" not in result.text
+
+
+def test_ancestor_link(tmp_path):
+    import sys
+    outside = tmp_path / "outside"
+    root = outside / "nested"
+    root.mkdir(parents=True)
+    (root / SPEC.filename).write_bytes(DATA)
+    alias = tmp_path / "alias"
+    if sys.platform == "win32":
+        import _winapi
+        _winapi.CreateJunction(str(outside), str(alias))
+    else:
+        alias.symlink_to(outside, target_is_directory=True)
+    with pytest.raises(policy.Rejected, match="UNVERIFIED"):
+        policy.verified_bytes(alias / "nested", SPEC)
+
+
+def test_opened_file_must_match_inspection(tmp_path, monkeypatch):
+    path = tmp_path / SPEC.filename
+    path.write_bytes(DATA)
+    original = policy.os.open
+
+    def swap(name, flags):
+        path.rename(tmp_path / "first")
+        path.write_bytes(DATA)
+        return original(name, flags)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(policy.os, "open", swap)
+        with pytest.raises(policy.Rejected, match="UNVERIFIED"):
+            policy.verified_bytes(tmp_path, SPEC)
+
+
+def test_release_metadata(monkeypatch):
+    monkeypatch.delenv("VERCEL_GIT_COMMIT_SHA", raising=False)
+    monkeypatch.delenv("RELEASE_SHA", raising=False)
+    client = TestClient(api.app)
+    assert client.get("/ready").json()["release"]["commitSha"] is None
+    monkeypatch.setenv("RELEASE_SHA", "private/path")
+    assert client.get("/capabilities").json()["release"]["commitSha"] is None
+    monkeypatch.setenv("RELEASE_SHA", "a" * 40)
+    result = client.get("/ready").json()
+    assert result["ready"] and result["release"]["commitSha"] == "a" * 40
+    assert result["release"]["runtimeProfile"] == "research-api"

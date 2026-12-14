@@ -1,5 +1,4 @@
 name: CI
-
 on:
   push:
     branches: [main]
@@ -7,89 +6,79 @@ on:
     branches: [main]
   workflow_dispatch:
 
-concurrency:
-  group: ci-${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
-
 permissions:
   contents: read
-
-env:
-  ACTIONS_ALLOW_USE_UNSECURE_NODE_VERSION: "true"
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   app:
-    name: Full-Stack App (lint + build)
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v7
-
-      - name: Set up Node 22
-        uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
         with:
-          node-version: "22"
-          cache: npm
-          cache-dependency-path: package-lock.json
-
-      - name: Install dependencies
-        run: npm ci
-
-      - name: Lint check
-        run: npm run lint
-
-      - name: Build application (Vite client + Express backend)
-        run: npm run build
-
-      - name: Upload build artifacts
-        uses: actions/upload-artifact@v7
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24.20.0'
+      - run: npm install --global npm@12.2.0 --ignore-scripts
+      - run: |
+          node -e 'if (require("./package.json").engines.node !== process.versions.node.split(".")[0]+".x") process.exit(1)'
+          npm ci --ignore-scripts --no-audit --no-fund
+          git diff --exit-code -- package-lock.json
+          npm run test:web
+          npm run typecheck
+          npm run build
+          CHROMIUM_BIN=$(command -v google-chrome) node tests/feedBrowserSmoke.mjs
+          test "$(find docs/enterprise/stage-02-5-foundation/2.5.4-reproducible-runtime -name '*.md' -size +0c | wc -l)" = 10
+      - uses: actions/upload-artifact@v7
         with:
           name: app-dist
           path: dist
           retention-days: 7
 
-  python-dependencies:
-    name: Python Environment Validation
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
+  python:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v7
-
-      - name: Set up Python 3.12
-        uses: actions/setup-python@v5
+      - uses: actions/checkout@v7
         with:
-          python-version: "3.12"
-          cache: pip
-          cache-dependency-path: |
-            requirements.txt
-            requirements-ml.txt
-            requirements-dev.txt
-
-      - name: Validate Python dependencies manifest
-        run: |
-          python -m pip install --upgrade pip
-          pip install --dry-run -r requirements-ml.txt
-          echo "Python dependency specifications verified successfully."
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12.14'
+      - run: |
+          python -m venv .light
+          .light/bin/python -m pip install --only-binary=:all: --require-hashes -r requirements/locks/trajectory-linux.txt
+          .light/bin/python -m pip check
+          .light/bin/python scripts/check_trajectory.py
+          python -m venv .test
+          .test/bin/python -m pip install --only-binary=:all: --require-hashes -r requirements/locks/test-linux.txt
+          .test/bin/python -m pip check
+          .test/bin/python -m pytest -q tests/test_artifacts.py::test_link_escape
+          .test/bin/python -m pytest -q tests/test_provenance.py tests/test_api.py tests/test_trajectory_api.py tests/test_vercel_function.py tests/test_wind_api.py tests/test_demo_storms.py tests/test_numpy_forecaster.py tests/test_trajectory_model.py tests/test_artifacts.py tests/test_wind_inference.py -k "not real_model_a_checkpoint" --tb=short -rs
 
   docker:
-    name: Docker build (validate)
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
-    needs: [app]
+    needs: app
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v7
-
-      - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@v4
-
-      - name: Build container image
-        uses: docker/build-push-action@v6
+      - uses: actions/checkout@v7
         with:
-          context: .
-          push: false
-          tags: cyclonesense-api:ci
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24.20.0'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12.14'
+      - uses: actions/download-artifact@v7
+        with:
+          name: app-dist
+          path: dist
+      - run: |
+          npm ci --omit=dev --ignore-scripts --no-audit --no-fund
+          export CHROMIUM_BIN=$(command -v google-chrome)
+          bash scripts/check_containers.sh

@@ -1,2 +1,6 @@
 # Auto detect text files and perform LF normalization
 * text=auto
+requirements.txt text eol=lf
+requirements/locks/*.txt text eol=lf
+package-lock.json text eol=lf
+scripts/*.sh text eol=lf

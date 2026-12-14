@@ -1,10 +1,11 @@
 {
   "framework": "vite",
-  "buildCommand": "npx vite build",
+  "installCommand": "npm ci --ignore-scripts --no-audit --no-fund",
+  "buildCommand": "npx --no-install vite build",
   "outputDirectory": "dist",
   "functions": {
     "api/predict/trajectory.py": {
-      "includeFiles": "{app,ml,models,public}/**",
+      "includeFiles": "{app/__init__.py,app/trajectory.py,app/provenance.py,app/release.py,ml/__init__.py,ml/sequence_dataset.py,ml/numpy_forecaster.py,ml/artifacts.py,public/coast.json,models/bob_trajectory_gru.npz,requirements.txt}",
       "maxDuration": 30,
       "memory": 1024
     }

@@ -16,7 +16,8 @@ from app.provenance import describe
 from app.model import engine
 from app.trajectory import engine as trajectory_engine, InvalidOutput
 from app.trajectory import pressure_from_wind, wind_from_pressure
-from data.build_dataset import category as wind_category
+from app.release import release
+from data.labels import category as wind_category
 from ml.wind_inference import (
     InvalidWindImageError, NonFiniteModelOutputError, PRODUCTION_CHECKPOINT,
     predict_wind, preprocess_wind_image,
@@ -106,9 +107,16 @@ def analyze_uploaded_image(data: bytes) -> dict:
 app = FastAPI(title="CycloneSense AI", description="Cyclone image analysis and short-term forecasting.", version="1.3.0")
 app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_credentials=False, allow_methods=["*"], allow_headers=["*"])
 
+@app.get("/ready")
+def readiness():
+    from app.trajectory import COASTLINE_PATH
+    ready = COASTLINE_PATH.is_file() and (COASTLINE_PATH.parent / "demo-storms.json").is_file()
+    return JSONResponse({"ready": ready, "release": release("research-api")}, status_code=200 if ready else 503)
+
+
 @app.get("/capabilities")
 def capabilities():
-    return {"serviceStatus": "available", "monitoringStatus": "unknown", "capabilities": [
+    return {"release": release("research-api"), "serviceStatus": "available", "monitoringStatus": "unknown", "capabilities": [
         capability("image_wind_regression", _wind_state, "image-regression", wind_reason()),
         capability("trajectory_sequence", trajectory_engine.state, trajectory_engine.runtime_name,
                    trajectory_engine.reason, trajectory_engine.identity),

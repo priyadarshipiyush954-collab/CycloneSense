@@ -24,3 +24,12 @@ requirements-dev.txt
 
 # Built locally; Vercel runs the build itself.
 dist/
+
+requirements/
+models/*
+!models/bob_trajectory_gru.npz
+ml/train*.py
+.venv*/
+node_modules/
+.env*
+**/__pycache__/
