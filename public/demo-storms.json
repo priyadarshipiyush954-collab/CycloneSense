@@ -1,5 +1,31 @@
 {
  "source": "NOAA IBTrACS best-track observations via kaggle_trial/tracks.csv",
+ "scientificSource": {
+  "sourceClass": "historical_best_track",
+  "provider": "NOAA",
+  "product": "IBTrACS",
+  "method": "Six-hourly retrospective best-track selection",
+  "revision": null,
+  "issuer": null,
+  "generatedAt": null,
+  "timeZone": "UTC",
+  "averagingPeriod": "1 minute",
+  "units": {
+   "position": "degrees",
+   "wind": "kt",
+   "pressure": "hPa",
+   "distance": "km"
+  },
+  "limitations": [
+   "Historical analysis only. Category uses research wind bins. Zero coast distance is a crossing proxy."
+  ],
+  "validationStatus": "unverified",
+  "operationalEligibility": "not_approved",
+  "fields": {
+   "wind": "USA_WIND",
+   "pressure": "USA_PRES"
+  }
+ },
  "note": "Historical storms, not live data. The dashboard forecasts from a chosen fix and draws the track the storm actually took, so the forecast error is visible.",
  "provenance_note": "trained-on: the model fitted this storm, so its error is in-sample and flatters the model. held-out: the model never saw it, so that error is the honest one.",
  "input_fixes": 4,

@@ -20,7 +20,7 @@ export const LAYERS: SatLayer[] = [
     // Suomi NPP stopped delivering data on 2 Nov 2026, so its SNPP layer no longer gets new days. NOAA-20 has the same 1:30 pm pass.
     variants: [v("VIIRS_NOAA20_CorrectedReflectance_TrueColor", "GoogleMapsCompatible_Level9", "jpg", 9, "best", true)] },
   { id: "modis-ir", label: "Daily thermal IR", kind: "daily", coast: "#ffffff",
-    note: "NASA MODIS Terra cloud-top temperature, daytime pass. Colder (higher) clouds are usually the stronger storms.",
+    note: "NASA MODIS Terra cloud-top temperature, daytime pass. Cloud appearance alone cannot establish storm intensity.",
     variants: [v("MODIS_Terra_Brightness_Temp_Band31_Day", "GoogleMapsCompatible_Level7", "png", 7)] },
   { id: "himawari", label: "Near real-time IR", kind: "nrt", coast: "#ffffff",
     note: "Japan's Himawari-9, updated every 10 minutes. Sees the Bay of Bengal well; the Arabian Sea is near the edge of its view.",

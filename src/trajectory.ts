@@ -4,9 +4,12 @@
 // The cone is built from each waypoint's own uncertainty_radius_km, which the API takes
 // from the checkpoint's measured per-lead validation error. Nothing here invents a width.
 
+import { utcStamp, type Provenance } from "../shared/provenance";
+
 const KM_PER_DEGREE = 111.195;
 
 export interface Waypoint {
+  validAt?: string | null;
   forecast_hour: number;
   lat: number;
   lon: number;
@@ -31,6 +34,7 @@ export interface TrajectoryForecast {
   status: string;
   cyclone_id: string;
   region: string;
+  provenance?: Provenance & { referenceTime?: string | null; radiusMethod?: string };
   forecast_generated_at: string;
   source: "trained-sequence-model" | "physics-extrapolation" | string;
   model: string;
@@ -210,11 +214,12 @@ export async function fetchTrajectory(
   cycloneId: string,
   observations: Observation[],
   signal?: AbortSignal,
+  inputSource: "gdacs" | "ibtracs" | "unknown" = "unknown",
 ): Promise<TrajectoryForecast> {
   const response = await fetch(endpoint(), {
     method: "POST",
     headers: { "content-type": "application/json" },
-    body: JSON.stringify({ cyclone_id: cycloneId, observations }),
+    body: JSON.stringify({ cyclone_id: cycloneId, observations: observations.map(fix => ({ ...fix, inputSource })) }),
     signal,
   });
   const payload = await response.json().catch(() => ({}));
@@ -226,6 +231,20 @@ export async function fetchTrajectory(
           ? String(payload.detail[0].msg)
           : "The forecast service could not use these observations.";
     throw new Error(detail);
+  }
+  const expected = payload.source === "trained-sequence-model" ? "experimental_prediction"
+    : payload.source === "physics-extrapolation" ? "heuristic_estimate" : null;
+  if (!expected || (payload.provenance && payload.provenance.sourceClass !== expected)
+    || !Array.isArray(payload.waypoints) || !payload.waypoints.length
+    || payload.waypoints.some((point: Waypoint) => ![point.forecast_hour, point.lat, point.lon, point.wind_kt,
+      point.pressure_hpa, point.uncertainty_radius_km].every(Number.isFinite) || Math.abs(point.lat) > 90
+      || Math.abs(point.lon) > 180 || point.wind_kt < 0 || point.pressure_hpa <= 0 || point.uncertainty_radius_km < 0))
+    throw new Error("Trajectory method or values unavailable.");
+  const reference = payload.provenance?.referenceTime;
+  for (const point of payload.waypoints as Waypoint[]) {
+    if (point.validAt != null && (!utcStamp(reference) || !utcStamp(point.validAt)
+      || Date.parse(point.validAt) - Date.parse(reference) !== point.forecast_hour * 3600000))
+      throw new Error("Inconsistent forecast lead and validity.");
   }
   return payload as TrajectoryForecast;
 }
@@ -300,7 +319,7 @@ export function haversineKm(aLat: number, aLon: number, bLat: number, bLon: numb
 export function hindcastObservations(storm: DemoStorm, startIndex: number, inputFixes = 4): Observation[] {
   const end = Math.max(0, Math.min(startIndex, storm.fixes.length - 1));
   return storm.fixes.slice(Math.max(0, end - inputFixes + 1), end + 1).map((fix) => {
-    const observation: Observation = { lat: fix.lat, lon: fix.lon, timestamp: fix.time };
+    const observation: Observation = { lat: fix.lat, lon: fix.lon, timestamp: utcStamp(fix.time) ?? undefined };
     if (fix.wind_kt !== null) observation.wind_kt = fix.wind_kt;
     if (fix.pressure_hpa !== null) observation.pressure_hpa = fix.pressure_hpa;
     return observation;
@@ -342,7 +361,7 @@ export async function fetchDemoStorms(signal?: AbortSignal): Promise<DemoStormSe
 /** How a hindcast result should be read, given whether the model fitted that storm. */
 export function describeProvenance(provenance: string): string {
   if (provenance === "held-out")
-    return "The model never saw this storm in training, so this error is the honest one.";
+    return "The recorded split says the training run never saw this storm. A single replay cannot establish skill.";
   if (provenance === "trained-on")
     return "The model was trained on this storm, so this error is in-sample and flatters it.";
   return "Whether the model trained on this storm is not recorded.";

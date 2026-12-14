@@ -7,8 +7,11 @@
 // This exists so the browser gets that explanation instead of a bare 404 from a missing
 // route, which the UI would otherwise report as "could not process this image".
 
+import { provenance } from "../../shared/provenance.js";
+
 export default async function handler(_req: unknown, res: any) {
   res.status(503).json({
+    provenance: provenance("unavailable", "CycloneSense", "image-wind", null, ["Inference unavailable on this deployment."]),
     detail:
       "Wind estimation from imagery is not available on this deployment: Model A needs PyTorch, " +
       "which exceeds the serverless function size limit. Run the Python service locally " +

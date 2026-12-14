@@ -11,6 +11,7 @@ export {
   type TrackPoint,
 } from "./gdacsTrack.js";
 
+import { provenance, providerWind, utcStamp } from "../shared/provenance.js";
 import { feedResult, type ActiveCyclone, type ActiveCycloneResult, type Snapshot, type Failure } from "../shared/cycloneFeed.js";
 export type { ActiveCyclone, ActiveCycloneResult } from "../shared/cycloneFeed.js";
 
@@ -19,7 +20,7 @@ const NIO = { minLat: 0, maxLat: 32, minLon: 40, maxLon: 100 };
 
 function isCurrent(p: any, now: number): boolean {
   if (p.iscurrent !== undefined) return String(p.iscurrent) === "true";
-  const ended = Date.parse(isoTime(p.todate) ?? "");
+  const ended = Date.parse(utcStamp(p.todate) ?? "");
   return Number.isFinite(ended) && now - ended < 3 * 86_400_000;
 }
 
@@ -37,20 +38,23 @@ export function parseActiveCyclones(geojson: any, now = Date.now()): ActiveCyclo
     if (!validPosition(f.geometry.coordinates)) continue;
     const [lon, lat] = f.geometry.coordinates;
 
-    const raw = Number(p.severitydata?.severity);
-    const knots = /kn|kt/i.test(String(p.severitydata?.severityunit ?? "")) ? raw : raw / 1.852;
+    const windSource = providerWind(p.severitydata?.severity, p.severitydata?.severityunit);
     const id = String(p.eventid ?? `${p.eventname}-${lat}-${lon}`);
     byEvent.set(id, {
       id,
       episodeId: p.episodeid === undefined || p.episodeid === null ? null : String(p.episodeid),
       name: String(p.eventname || p.name || "Unnamed system"),
       nio: lat >= NIO.minLat && lat <= NIO.maxLat && lon >= NIO.minLon && lon <= NIO.maxLon,
-      alert: String(p.alertlevel || "Green"),
-      windKt: Number.isFinite(knots) && knots > 0 ? Math.round(knots) : null,
+      alert: String(p.alertlevel || "Unknown"),
+      windKt: windSource.kt === null ? null : Math.round(windSource.kt),
+      windSource,
+      provenance: provenance("provider_reported", "GDACS", "cyclone-events", "Reported centroid and severity",
+        ["Wind averaging period unknown; alert colour is a humanitarian alert."], { recordId: p.eventid == null ? null : String(p.eventid),
+          sourceRef: safeUrl(p.url?.report ?? p.url?.details), observedAt: null, retrievedAt: new Date(now).toISOString() }),
       lat,
       lon,
-      from: isoTime(p.fromdate),
-      updated: isoTime(p.datemodified),
+      from: utcStamp(p.fromdate),
+      updated: utcStamp(p.datemodified),
       url: safeUrl(p.url?.report ?? p.url?.details),
     });
   }
@@ -66,11 +70,6 @@ const gdacsUrl = (now: number) =>
 function safeUrl(value: unknown): string | null {
   return typeof value === "string" && /^https?:\/\//i.test(value) ? value : null;
 }
-function isoTime(value: unknown): string | null {
-  if (typeof value !== "string" || !/^\d{4}-\d\d-\d\dT\d\d:\d\d/.test(value)) return null;
-  const ms = Date.parse(/(?:Z|[+-]\d\d:\d\d)$/i.test(value) ? value : value + "Z");
-  return Number.isFinite(ms) ? new Date(ms).toISOString() : null;
-}
 function validPosition(coords: unknown): boolean {
   return Array.isArray(coords) && typeof coords[0] === "number" && Math.abs(coords[0]) <= 180
     && typeof coords[1] === "number" && Math.abs(coords[1]) <= 90;
@@ -82,7 +81,7 @@ function validCollection(value: any): boolean {
       || !Array.isArray(f.geometry.coordinates)) return false;
     const p = f.properties;
     if (p.eventtype !== "TC" || f.geometry.type !== "Point" || (p.Class && p.Class !== "Point_Centroid")) return true;
-    return validPosition(f.geometry.coordinates) && (p.iscurrent === undefined ? isoTime(p.todate) !== null
+    return validPosition(f.geometry.coordinates) && (p.iscurrent === undefined ? utcStamp(p.todate) !== null
       : ["true", "false"].includes(String(p.iscurrent)));
   });
 }

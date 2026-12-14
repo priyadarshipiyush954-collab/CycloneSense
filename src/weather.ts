@@ -1,5 +1,7 @@
 // Current conditions + 48 h surface-pressure series for a point, from Open-Meteo (keyless, CC BY 4.0).
+import { provenance, utcStamp, type Provenance } from "../shared/provenance";
 export interface Weather {
+  provenance: Provenance;
   time: string;
   temp: number;
   humidity: number;
@@ -17,17 +19,24 @@ const num = (x: unknown, what: string) => {
   return x;
 };
 
-export function parseWeather(j: any): Weather {
+export function parseWeather(j: any, retrievedAt: string | null = null): Weather {
   const c = j?.current;
   const h = j?.hourly;
   if (!c || !Array.isArray(h?.time) || !Array.isArray(h?.surface_pressure)) throw new Error("unexpected weather response");
   const hour = String(c.time).slice(0, 13) + ":00";
   const idx = h.time.indexOf(hour);
+  const time = utcStamp(c.time);
+  if (!time || idx < 0 || h.time.length !== h.surface_pressure.length || c.relative_humidity_2m < 0
+    || c.relative_humidity_2m > 100 || c.wind_direction_10m < 0 || c.wind_direction_10m > 360
+    || c.surface_pressure <= 0 || c.wind_speed_10m < 0 || c.wind_gusts_10m < 0)
+    throw new Error("Invalid weather data");
   const series: number[] = h.surface_pressure.map((p: unknown) => (typeof p === "number" ? p : NaN));
   const nowIndex = idx >= 0 ? idx : Math.min(24, series.length - 1);
   const back = series[nowIndex - 3], now = series[nowIndex];
   return {
-    time: String(c.time),
+    time,
+    provenance: provenance("provider_reported", "Open-Meteo", "forecast", "Modelled point weather",
+      ["Surface pressure at the requested location."], { validAt: time, retrievedAt, units: { wind: "km/h", pressure: "hPa", temperature: "degC", humidity: "%", direction: "degrees" } }),
     temp: num(c.temperature_2m, "temperature"),
     humidity: num(c.relative_humidity_2m, "humidity"),
     pressure: num(c.surface_pressure, "pressure"),
@@ -46,5 +55,5 @@ export async function fetchWeather(lat: number, lon: number, signal?: AbortSigna
     "&hourly=surface_pressure&past_hours=24&forecast_hours=24&timezone=UTC";
   const r = await fetch(url, { signal });
   if (!r.ok) throw new Error(`weather service responded ${r.status}`);
-  return parseWeather(await r.json());
+  return parseWeather(await r.json(), new Date().toISOString());
 }

@@ -23,6 +23,7 @@ import math
 import threading
 from dataclasses import dataclass
 from datetime import datetime, timezone
+from app.provenance import describe, valid_time
 from pathlib import Path
 from typing import Any, Iterable, Sequence
 
@@ -683,7 +684,7 @@ class TrajectoryEngine:
         """Cone radius per lead: the checkpoint's measured error, else the baseline's."""
         self._ensure_loaded()
         measured = list(self._meta.get("lead_track_rmse_km") or [])
-        if len(measured) == len(TARGET_LEADS) and all(value > 0 for value in measured):
+        if len(measured) == len(TARGET_LEADS) and all(math.isfinite(value) and value > 0 for value in measured):
             return [float(value) for value in measured]
         return list(BASELINE_LEAD_RMSE_KM)
 
@@ -737,6 +738,11 @@ class TrajectoryEngine:
         generated_at: datetime | None = None,
     ) -> dict[str, Any]:
         """Forecast position, wind and pressure at +6h through +48h."""
+        times = [_parse_timestamp(item.get("timestamp")) for item in observations]
+        supplied = [stamp for stamp in times if stamp is not None]
+        if any(b <= a for a, b in zip(supplied, supplied[1:])):
+            raise ValueError("Fix times must increase")
+        reference = valid_time(observations[-1].get("timestamp"), 0) if observations else None
         prepared = prepare_sequence(observations, self.coastline)
         self._ensure_loaded()
 
@@ -755,15 +761,42 @@ class TrajectoryEngine:
             model_name = "Straight-line extrapolation of the last observed motion vector"
             disclaimer = FALLBACK_DISCLAIMER
 
+        if not np.isfinite(deltas).all() or not np.isfinite(intensity).all():
+            raise ValueError("Nonfinite forecast output")
+        generated = (generated_at or datetime.now(timezone.utc)).astimezone(timezone.utc).isoformat()
+        artifact = (self.exported_path if self._runtime == "numpy" else self.checkpoint_path).name if self._model is not None else None
         radii = self.lead_radii_km()
+        metadata = describe(
+            "experimental_prediction" if artifact else "heuristic_estimate", "trajectory", source,
+            ["Research only. Radius is uncalibrated. Coastal proximity does not establish exposure."],
+            generatedAt=generated, referenceTime=reference, model=model_name if artifact else None,
+            artifact=artifact, recordId=cyclone_id, officialAvailability="not_integrated",
+            units={"position": "degrees", "wind": "kt", "pressure": "hPa", "distance": "km", "lead": "h"},
+            qualityFlags=prepared.imputed, averagingPeriod=None,
+            inputUnits={"wind": "kt", "pressure": "hPa", "position": "degrees"},
+            inputTimes=[valid_time(item.get("timestamp"), 0) for item in observations[-INPUT_STEPS:]],
+            callerDeclaredSources=[item.get("inputSource", "unknown") for item in observations[-INPUT_STEPS:]],
+            intensityOrigin=[{
+                "wind": "supplied" if item.get("wind_kt", item.get("wind_kts")) is not None
+                else "pressure heuristic" if item.get("pressure_hpa") is not None else "sequence fill",
+                "pressure": "supplied" if item.get("pressure_hpa") is not None
+                else "wind heuristic" if item.get("wind_kt", item.get("wind_kts")) is not None else "sequence fill",
+            } for item in observations[-INPUT_STEPS:]],
+            radiusMethod="baseline error scale" if radii == list(BASELINE_LEAD_RMSE_KM) else "checkpoint lead RMSE",
+            classification="Research thresholds using IMD-style names; averaging equivalence unverified",
+            inputMethod="Caller fixes with declared imputation. Missing intensity uses wind-pressure rules.",
+        )
         waypoints: list[dict[str, Any]] = []
         for index, lead in enumerate(TARGET_LEADS):
             lat = prepared.lat0 + float(deltas[index][0])
             lon = wrap_longitude(prepared.lon0 + float(deltas[index][1]))
             wind, pressure = _clamp_intensity(float(intensity[index][0]), float(intensity[index][1]))
+            if not -90 <= lat <= 90:
+                raise ValueError("Invalid projected latitude")
             waypoints.append(
                 {
                     "forecast_hour": int(lead),
+                    "validAt": valid_time(reference, int(lead)),
                     "lat": round(lat, 2),
                     "lon": round(lon, 2),
                     "wind_kt": round(wind, 1),
@@ -788,11 +821,12 @@ class TrajectoryEngine:
             "status": "success",
             "cyclone_id": cyclone_id,
             "region": classify_region(prepared.lat0, prepared.lon0),
-            "forecast_generated_at": (generated_at or datetime.now(timezone.utc)).isoformat(),
+            "forecast_generated_at": generated,
+            "provenance": metadata,
             "source": source,
             "model": model_name,
             "runtime": self._runtime,
-            "checkpoint": self.checkpoint_path.name if self._model is not None else None,
+            "checkpoint": artifact,
             "observations_used": prepared.observations_used,
             "inputs_imputed": prepared.imputed,
             "current_metrics": {
@@ -847,6 +881,8 @@ class TrajectoryEngine:
             trajectory.append(
                 {
                     "tau_hours": tau,
+                    "validAt": point["validAt"],
+                    "sourceClass": forecast["provenance"]["sourceClass"],
                     "pred_lat": point["lat"],
                     "pred_lon": point["lon"],
                     "pred_wind_kts": point["wind_kt"],
@@ -866,6 +902,8 @@ class TrajectoryEngine:
         trajectory.append(
             {
                 "tau_hours": 72,
+                "validAt": valid_time(forecast["provenance"]["referenceTime"], 72),
+                "sourceClass": "heuristic_estimate",
                 "pred_lat": round(lat72, 2),
                 "pred_lon": round(lon72, 2),
                 "pred_wind_kts": round(wind72, 1),
@@ -913,6 +951,10 @@ class TrajectoryEngine:
         return {
             "status": "success",
             "cyclone_id": cyclone_id,
+            "provenance": {**forecast["provenance"],
+                           "extension72h": "Heuristic motion extension, 15 kt weakening, 1.45 times the 48 h radius",
+                           "scoreMethod": "Clipped 24 h error index, uncalibrated. Crossing window is fixed.",
+                           "rapidChangeRule": "Input wind increase of at least 25 kt across supplied fixes"},
             "prognostic_trajectory": trajectory,
             "intensity_class": forecast["summary"]["intensity_class"],
             "confidence_index": round(_confidence_index(forecast), 3),

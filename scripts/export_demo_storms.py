@@ -142,8 +142,20 @@ def build_demo_storms(tracks: str | Path = "kaggle_trial/tracks.csv") -> dict[st
             "offered alongside the rest."
         )
 
+    bundled = Path(tracks).resolve() == Path("kaggle_trial/tracks.csv").resolve()
     return {
-        "source": f"NOAA IBTrACS best-track observations via {tracks}",
+        "source": "NOAA IBTrACS best-track observations via kaggle_trial/tracks.csv" if bundled else "Caller-supplied historical track table",
+        "scientificSource": {
+            "sourceClass": "historical_best_track" if bundled else "unknown",
+            "provider": "NOAA" if bundled else None, "product": "IBTrACS" if bundled else None,
+            "method": "Six-hourly retrospective best-track selection",
+            "revision": None, "issuer": None, "generatedAt": None, "timeZone": "UTC" if bundled else None,
+            "averagingPeriod": "1 minute" if bundled else None,
+            "fields": {"wind": "USA_WIND", "pressure": "USA_PRES"} if bundled else None,
+            "units": {"position": "degrees", "wind": "kt", "pressure": "hPa", "distance": "km"},
+            "limitations": ["Historical analysis only. Category uses research wind bins. Zero coast distance is a crossing proxy."],
+            "validationStatus": "unverified", "operationalEligibility": "not_approved",
+        },
         "note": (
             "Historical storms, not live data. The dashboard forecasts from a chosen fix "
             "and draws the track the storm actually took, so the forecast error is visible."

@@ -62,6 +62,7 @@ def test_wind_endpoint_keeps_raw_and_clipped_display_values_separate(png_bytes, 
     assert body["model"] == "Model A ResNet-18 IR wind regression"
     assert body["checkpoint"] == "multiyear45_resnet18_ir_weighted.pt"
     assert body["unit"] == "kt"
+    assert body["provenance"]["sourceClass"] == "experimental_prediction"
     assert body["normalized_model_output"] == pytest.approx(-0.05)
     assert body["raw_prediction_kt"] == pytest.approx(-5.0)
     assert body["application_prediction_kt"] == 0
@@ -151,6 +152,7 @@ def _wind_response(png_bytes, monkeypatch, data=None):
 def test_pressure_input_adds_a_second_independent_intensity_estimate(png_bytes, monkeypatch):
     body = _wind_response(png_bytes, monkeypatch, {"pressure_hpa": "950"}).json()
     multi = body["multi_metric"]
+    assert multi["provenance"]["sourceClass"] == "heuristic_estimate"
     assert multi["observed_pressure_hpa"] == pytest.approx(950.0)
     # Atkinson-Holliday puts 950 hPa near 95 kt; the image model here is pinned to 90 kt.
     assert 80.0 < multi["pressure_derived_wind_kt"] < 110.0

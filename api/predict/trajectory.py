@@ -73,6 +73,10 @@ def _validate(payload: object) -> tuple[str, list[dict]]:
             if not low <= number <= high:
                 raise ValueError(f"Observation {index}: {field} must be between {low:.0f} and {high:.0f}.")
             fix[field] = number
+        if "inputSource" in raw:
+            if raw["inputSource"] not in ("gdacs", "ibtracs", "unknown"):
+                raise ValueError("Unsupported input source")
+            fix["inputSource"] = raw["inputSource"]
         timestamp = raw.get("timestamp")
         if timestamp is not None:
             fix["timestamp"] = str(timestamp)[:64]

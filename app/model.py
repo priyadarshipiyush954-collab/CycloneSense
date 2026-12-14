@@ -7,6 +7,7 @@ Includes:
 """
 
 from __future__ import annotations
+from app.provenance import describe
 import math
 import hashlib
 from typing import List, Dict, Tuple, Optional, Any
@@ -88,14 +89,14 @@ class CycloneSenseEngine:
     """Central inference orchestrator for cyclone pattern recognition and track extrapolation."""
 
     def __init__(self):
-        self.device = "cuda"  # Default target
-        self.model_version = "v1.2.0-vit-bilstm"
+        self.device = "cpu"
+        self.model_version = None
         self._load_models()
 
     def _load_models(self):
         """Initializes PyTorch architectures (or loads TensorRT FP16 weights when present)."""
-        self.vit_loaded = True
-        self.bilstm_loaded = True
+        self.vit_loaded = False
+        self.bilstm_loaded = False
 
     def classify_morphology(
         self, preset_pattern: str = "eye", image_bytes: Optional[bytes] = None
@@ -185,9 +186,11 @@ class CycloneSenseEngine:
             "min_brightness_temp_kelvin": t_kelvin,
             "estimated_central_pressure_hpa": est_press,
             "grad_cam_saliency_hash": saliency_hash,
-            "explanation": desc,
+            "provenance": describe("synthetic_example", "preset-morphology", "Fixed pattern preset",
+                                   ["All values, scores and geometry are illustrative."]),
+            "explanation": "Synthetic example. Fixed values and simulated saliency.",
             "grad_cam_grid": grid,
-            "disclaimer": "Operational Cyclone Research Decision Support · Verify against official IMD/RSMC advisories",
+            "disclaimer": "Synthetic example only. No inference performed.",
         }
 
     def predict_trajectory(self, cyclone_id: str, observations: List[Dict[str, Any]]) -> Dict[str, Any]:
