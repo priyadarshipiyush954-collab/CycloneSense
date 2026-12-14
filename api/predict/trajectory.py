@@ -24,7 +24,7 @@ PROJECT_ROOT = Path(__file__).resolve().parents[2]
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
-from app.trajectory import engine  # noqa: E402  (must follow the sys.path setup)
+from app.trajectory import engine, InvalidOutput  # noqa: E402  (must follow the sys.path setup)
 
 MAX_BODY_BYTES = 256 * 1024
 MAX_OBSERVATIONS = 400
@@ -87,6 +87,10 @@ def _validate(payload: object) -> tuple[str, list[dict]]:
 
 class handler(BaseHTTPRequestHandler):  # noqa: N801  (Vercel requires this name)
     def _send(self, status: int, body: dict) -> None:
+        if status >= 400:
+            body.setdefault("code", "INVALID_INPUT" if status < 500 else "INFERENCE_FAILED")
+            body["provenance"] = {"sourceClass": "unavailable", "validationStatus": "unverified",
+                                  "operationalEligibility": "not_approved"}
         payload = json.dumps(body).encode("utf-8")
         self.send_response(status)
         self.send_header("content-type", "application/json")
@@ -135,10 +139,12 @@ class handler(BaseHTTPRequestHandler):  # noqa: N801  (Vercel requires this name
 
         try:
             self._send(200, engine.forecast(cyclone_id, observations))
+        except InvalidOutput:
+            self._send(503, {"code": "INVALID_MODEL_OUTPUT", "detail": "Invalid trajectory output."})
         except ValueError as exc:
             # The engine refuses inputs it cannot forecast from honestly, such as a
             # position with no wind and no pressure anywhere in the sequence.
-            self._send(422, {"detail": str(exc)})
+            self._send(422, {"detail": "Check ordered fixes, wind_kt and pressure_hpa."})
         except Exception:
             self.log_error("trajectory forecast failed for %s", cyclone_id)
             self._send(503, {"detail": "The trajectory forecast service is unavailable."})

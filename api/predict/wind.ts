@@ -12,9 +12,7 @@ import { provenance } from "../../shared/provenance.js";
 export default async function handler(_req: unknown, res: any) {
   res.status(503).json({
     provenance: provenance("unavailable", "CycloneSense", "image-wind", null, ["Inference unavailable on this deployment."]),
-    detail:
-      "Wind estimation from imagery is not available on this deployment: Model A needs PyTorch, " +
-      "which exceeds the serverless function size limit. Run the Python service locally " +
-      "(python run_server.py) with the Model A checkpoint installed to use it.",
+    code: "RUNTIME_UNSUPPORTED",
+    detail: "Image wind regression is unsupported on this deployment.",
   });
 }

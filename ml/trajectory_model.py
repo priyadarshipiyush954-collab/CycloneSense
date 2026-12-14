@@ -191,7 +191,10 @@ def load_forecaster(
 ) -> tuple[BayOfBengalCycloneForecaster, dict[str, Any]]:
     """Load a forecaster and its metadata, rejecting a checkpoint from a different frame."""
     selected = torch.device(device or "cpu")
-    checkpoint = torch.load(Path(path), map_location=selected, weights_only=False)
+    checkpoint = torch.load(path, map_location="cpu", weights_only=True)
+    if hasattr(path, "read"):
+        from ml.artifacts import validate_frame
+        validate_frame(checkpoint)
     for key in ("model_state_dict", "use_vision", "feature_names", "target_leads", "input_steps"):
         if key not in checkpoint:
             raise ValueError(f"Checkpoint {path} is missing the required key {key!r}.")
@@ -207,7 +210,14 @@ def load_forecaster(
         input_steps=int(checkpoint["input_steps"]),
         horizon=int(checkpoint.get("horizon", len(checkpoint["target_leads"]))),
     )
-    model.load_state_dict(checkpoint["model_state_dict"], strict=True)
+    state = checkpoint["model_state_dict"]
+    expected = model.state_dict()
+    if state.keys() != expected.keys() or any(
+        not torch.is_tensor(t) or t.shape != expected[k].shape or t.dtype != expected[k].dtype
+        or not torch.isfinite(t).all() for k, t in state.items()
+    ):
+        raise ValueError("Invalid trajectory tensors")
+    model.load_state_dict(state, strict=True)
     model.to(selected).eval()
     meta = {key: value for key, value in checkpoint.items() if key != "model_state_dict"}
     meta.setdefault("metrics", {})

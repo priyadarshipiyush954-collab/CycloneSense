@@ -424,6 +424,9 @@ export function App() {
               )}
               {fc.s === "ok" && (!history || !!demoName) && (
                 <>
+                  {fc.f.source === "physics-extrapolation" && (
+                    <p className="warn">Trained trajectory unavailable. Showing heuristic motion extrapolation. {fc.f.provenance?.fallbackReason}</p>
+                  )}
                   <p className="tj-region">
                     {fc.f.region} · started from {formatPosition(fc.f.current_metrics.lat, fc.f.current_metrics.lon)}
                   </p>

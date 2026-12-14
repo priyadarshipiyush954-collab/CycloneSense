@@ -62,3 +62,24 @@ test("same-origin proxy forwards multipart wind uploads and preserves the API re
     await Promise.all([close(webServer), close(upstream)]);
   }
 });
+
+test("Vercel capabilities and wind failure agree", async () => {
+  const { default: capabilities } = await import("../api/capabilities");
+  const { default: wind } = await import("../api/predict/wind");
+  let status = 200;
+  let payload: any;
+  const response = {
+    setHeader() {},
+    status(code: number) { status = code; return this; },
+    json(body: unknown) { payload = body; },
+  };
+  capabilities({}, response);
+  const item = payload.capabilities.find((entry: { id: string }) => entry.id === "image_wind_regression");
+  assert.equal(item.available, false);
+  assert.equal(item.state, "unsupported_runtime");
+  await wind({}, response);
+  assert.equal(status, 503);
+  assert.equal(payload.code, item.reasonCode);
+  assert.equal(payload.provenance.sourceClass, "unavailable");
+  assert.equal(payload.predicted_wind_kt, undefined);
+});

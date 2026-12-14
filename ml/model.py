@@ -58,7 +58,7 @@ def save_checkpoint(model: nn.Module, path: str | Path, class_names: list[str] |
 
 def load_checkpoint(path: str | Path, device: str | None = None) -> tuple[CycloneImageClassifier, list[str], torch.device]:
     dev = torch.device(device or ("cuda" if torch.cuda.is_available() else "cpu"))
-    checkpoint: Dict = torch.load(path, map_location=dev)
+    checkpoint: Dict = torch.load(path, map_location=dev, weights_only=True)
     classes = checkpoint.get("class_names", CLASSES)
     model = CycloneImageClassifier(num_classes=len(classes), pretrained=False)
     model.load_state_dict(checkpoint["model_state_dict"])

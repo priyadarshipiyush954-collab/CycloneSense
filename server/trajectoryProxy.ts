@@ -21,7 +21,7 @@ export function registerTrajectoryProxy(
     (req: Request, res: Response, next: NextFunction) => {
       const contentType = String(req.headers["content-type"] ?? "").toLowerCase();
       if (!contentType.includes("application/json")) {
-        res.status(415).json({ detail: "Send the observations as application/json." });
+        res.status(415).json({ code: "INVALID_INPUT", detail: "Send the observations as application/json." });
         return;
       }
       next();
@@ -43,6 +43,7 @@ export function registerTrajectoryProxy(
         console.error("Trajectory forecast proxy failed", error);
         if (!res.headersSent) {
           res.status(503).json({
+            code: "INFERENCE_FAILED",
             detail: "The trajectory forecast service is unavailable. Start the Python API and try again.",
           });
         }
@@ -52,10 +53,10 @@ export function registerTrajectoryProxy(
     (error: any, _req: Request, res: Response, next: NextFunction) => {
       if (res.headersSent) return next(error);
       if (error?.type === "entity.too.large") {
-        res.status(413).json({ detail: "That request is too large. Send the storm's recent fixes, not a dataset." });
+        res.status(413).json({ code: "INVALID_INPUT", detail: "That request is too large. Send the storm's recent fixes, not a dataset." });
         return;
       }
-      res.status(400).json({ detail: "Could not read the observations as JSON." });
+      res.status(400).json({ code: "INVALID_INPUT", detail: "Could not read the observations as JSON." });
     },
   );
 }
