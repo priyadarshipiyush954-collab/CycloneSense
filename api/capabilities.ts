@@ -1,3 +1,5 @@
+import { release } from "../server/release";
+
 // Separate functions cannot attest to another process's loaded model state.
 export default function handler(_req: unknown, res: any) {
   res.setHeader("Cache-Control", "no-store");
@@ -8,5 +10,5 @@ export default function handler(_req: unknown, res: any) {
       reasonCode: unsupported ? "RUNTIME_UNSUPPORTED" : null, artifactVerified: null,
       modelVersion: null, validationStatus: "unverified", operationalEligibility: "not_approved" };
   });
-  res.json({ serviceStatus: "available", monitoringStatus: "unknown", capabilities });
+  res.json({ release: release("serverless-capabilities"), serviceStatus: "available", monitoringStatus: "unknown", capabilities });
 }

@@ -24,6 +24,7 @@ PROJECT_ROOT = Path(__file__).resolve().parents[2]
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
+from app.release import release
 from app.trajectory import engine, InvalidOutput  # noqa: E402  (must follow the sys.path setup)
 
 MAX_BODY_BYTES = 256 * 1024
@@ -138,7 +139,7 @@ class handler(BaseHTTPRequestHandler):  # noqa: N801  (Vercel requires this name
             return
 
         try:
-            self._send(200, engine.forecast(cyclone_id, observations))
+            self._send(200, {**engine.forecast(cyclone_id, observations), "release": release("trajectory-function")})
         except InvalidOutput:
             self._send(503, {"code": "INVALID_MODEL_OUTPUT", "detail": "Invalid trajectory output."})
         except ValueError as exc:

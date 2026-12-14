@@ -10,6 +10,9 @@ import express from "express";
 const browser = process.env.CHROMIUM_BIN;
 if (!browser) throw Error("Set CHROMIUM_BIN to an installed Chromium browser.");
 const profile = await mkdtemp(join(tmpdir(), "cyclone-feed-smoke-"));
+const release = JSON.parse(await readFile("dist/release.json", "utf8"));
+assert.equal(release.runtimeProfile, "frontend-build");
+if (!process.env.RELEASE_SHA && !process.env.VERCEL_GIT_COMMIT_SHA) assert.equal(release.commitSha, null);
 const app = express();
 let scenario = "unavailable";
 app.use((_req, res, next) => {
@@ -52,9 +55,21 @@ const windCases = {
   verification_failed: "Wind artifact verification failed.",
   unsupported_runtime: "Image regression is unsupported on this runtime.",
   offline: "Wind model status unknown.",
+  disconnected: "Wind model status unknown.",
   fixture: "Synthetic example ready.",
 };
-app.get("/api/capabilities", (_req, res) => {
+if (process.env.CHECK_RESEARCH === "1") windCases.container = windCases.missing;
+app.get("/api/capabilities", async (_req, res) => {
+  if (scenario === "container") {
+    try {
+      const upstream = await fetch("http://127.0.0.1:18254/capabilities", { signal: AbortSignal.timeout(5000) });
+      if (!upstream.ok) return res.sendStatus(503);
+      return res.json(await upstream.json());
+    } catch {
+      return res.sendStatus(503);
+    }
+  }
+  if (scenario === "disconnected") return res.destroy();
   if (scenario === "offline") return res.sendStatus(503);
   const state = scenario in windCases ? scenario : "missing";
   res.json({ capabilities: [{ id: "image_wind_regression", state, available: state === "fixture",

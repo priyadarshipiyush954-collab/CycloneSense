@@ -60,12 +60,10 @@ NUMERIC = ["LAT", "LON", "USA_WIND", "USA_PRES", "WMO_WIND", "WMO_PRES", "DIST2L
 
 # ----------------------------------------------------------------- labels
 
-def category(kt: float) -> str:
-    """Saffir-Simpson style class from 1-minute sustained wind in knots."""
-    for limit, name in ((34, "TD"), (64, "TS"), (83, "C1"), (96, "C2"), (113, "C3"), (137, "C4")):
-        if kt < limit:
-            return name
-    return "C5"
+if __package__:
+    from .labels import category
+else:  # python data/build_dataset.py
+    from labels import category
 
 
 def split_of(sid: str) -> str:

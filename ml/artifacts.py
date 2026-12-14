@@ -2,6 +2,7 @@
 from dataclasses import dataclass
 import hashlib
 import io
+import os
 from pathlib import Path
 import re
 import stat
@@ -68,7 +69,7 @@ def verified_bytes(root: Path, spec: Manifest) -> bytes:
     ):
         raise Rejected("ARTIFACT_INCOMPATIBLE")
     path = root / spec.filename
-    for entry in (root, path):
+    for entry in (*root.absolute().parents, root, path):
         info = entry.lstat()
         if stat.S_ISLNK(info.st_mode) or getattr(info, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT:
             raise Rejected("ARTIFACT_UNVERIFIED")
@@ -78,7 +79,14 @@ def verified_bytes(root: Path, spec: Manifest) -> bytes:
         raise Rejected("ARTIFACT_INTEGRITY_FAILED")
     digest = hashlib.sha256()
     data = bytearray()
-    with path.open("rb") as stream:
+    def guarded_open(name, flags):
+        flags |= getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
+        return os.open(name, flags)
+
+    with open(path, "rb", opener=guarded_open) as stream:
+        opened = os.fstat(stream.fileno())
+        if not stat.S_ISREG(opened.st_mode) or not os.path.samestat(info, opened):
+            raise Rejected("ARTIFACT_UNVERIFIED")
         while chunk := stream.read(65536):
             if len(data) + len(chunk) > spec.size:
                 raise Rejected("ARTIFACT_INTEGRITY_FAILED")

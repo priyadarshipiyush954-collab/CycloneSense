@@ -1,10 +1,10 @@
 # CycloneSense AI - full ML, API and meteorological processing stack.
 #
-# Everything needed to train the models and to run the complete FastAPI service,
-# including the Model A wind estimator. Kept separate from requirements.txt because the
-# deployed serverless forecast needs none of it; see that file for why.
+# Legacy research and training inputs. For reproducible CPU serving see README.md,
+# which documents optional Model A behavior. Kept separate from requirements.txt because the
+# serverless forecast needs NumPy alone.
 
--r requirements.txt
+numpy>=1.26.0
 
 fastapi>=0.110.0
 uvicorn[standard]>=0.28.0
