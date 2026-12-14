@@ -1,7 +1,8 @@
 """FastAPI entry point for CycloneSense AI."""
 from __future__ import annotations
 import hashlib, io, logging, threading, time
-from pathlib import Path
+from fastapi.responses import JSONResponse
+from fastapi.exceptions import RequestValidationError
 from fastapi import FastAPI, Form, HTTPException, UploadFile, File
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import PlainTextResponse
@@ -13,11 +14,11 @@ from app.schemas import (
 )
 from app.provenance import describe
 from app.model import engine
-from app.trajectory import engine as trajectory_engine
+from app.trajectory import engine as trajectory_engine, InvalidOutput
 from app.trajectory import pressure_from_wind, wind_from_pressure
 from data.build_dataset import category as wind_category
 from ml.wind_inference import (
-    InvalidWindImageError, NonFiniteModelOutputError, load_wind_model,
+    InvalidWindImageError, NonFiniteModelOutputError, PRODUCTION_CHECKPOINT,
     predict_wind, preprocess_wind_image,
 )
 
@@ -30,20 +31,53 @@ _wind_model_lock = threading.Lock()
 LOGGER = logging.getLogger(__name__)
 
 
+# No trusted wind manifest. A file appearing after startup cannot enable this path.
+_wind_state = "unverified" if PRODUCTION_CHECKPOINT.exists() else "missing"
+
+
+# No runtime setting or HTTP parameter can inject an alternative predictor.
+_fixture_loader = None
+
+
 def _get_wind_model():
-    """Load Model A at most once per API process; failures are retried on next request."""
-    global _wind_model, _wind_device
-    if _wind_model is None:
-        with _wind_model_lock:
-            if _wind_model is None:
-                model, device = load_wind_model()
-                _wind_model, _wind_device = model, device
-    return _wind_model, _wind_device
+    global _wind_model, _wind_device, _wind_state
+    with _wind_model_lock:
+        if _fixture_loader is None or _wind_state in ("missing", "unverified", "failed", "disabled"):
+            raise FileNotFoundError()
+        if _wind_model is None:
+            _wind_state = "loading"
+            try:
+                _wind_model, _wind_device = _fixture_loader()
+            except Exception:
+                _wind_state = "failed"
+                raise
+            _wind_state = "fixture"
+        return _wind_model, _wind_device
+
+
+def capability(name, state, method, reason=None, digest=None):
+    learned = name in ("trajectory_sequence", "image_wind_regression")
+    return dict(id=name, state=state, method=method, reasonCode=reason, available=state == "ready",
+                loaded=state == "ready" if learned else None,
+                artifactPresent=True if digest or state in ("unverified", "verification_failed") else False if state == "missing" else None,
+                runtimeCompatible=False if state == "unsupported_runtime" else True if state == "ready" else None,
+                artifactVerified=bool(digest) if learned else None,
+                artifactSha256=digest, modelVersion=None, validationStatus="unverified",
+                operationalEligibility="not_approved")
+
+
+def wind_reason():
+    return {"missing": "ARTIFACT_MISSING", "unverified": "ARTIFACT_UNVERIFIED",
+            "disabled": "MODEL_DISABLED", "loading": "MODEL_LOADING", "failed": "MODEL_LOAD_FAILED"}.get(_wind_state)
+
 
 def analyze_uploaded_image(data: bytes) -> dict:
     try:
-        image = Image.open(io.BytesIO(data)).convert("L")
-    except (UnidentifiedImageError, OSError) as exc:
+        with Image.open(io.BytesIO(data)) as source:
+            if source.width * source.height > 40_000_000:
+                raise ValueError("Image exceeds the pixel limit.")
+            image = source.convert("L")
+    except (UnidentifiedImageError, Image.DecompressionBombError, OSError) as exc:
         raise ValueError("The uploaded file is not a valid readable image.") from exc
     image.thumbnail((256, 256))
     stat = ImageStat.Stat(image)
@@ -72,14 +106,46 @@ def analyze_uploaded_image(data: bytes) -> dict:
 app = FastAPI(title="CycloneSense AI", description="Cyclone image analysis and short-term forecasting.", version="1.3.0")
 app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_credentials=False, allow_methods=["*"], allow_headers=["*"])
 
+@app.get("/capabilities")
+def capabilities():
+    return {"serviceStatus": "available", "monitoringStatus": "unknown", "capabilities": [
+        capability("image_wind_regression", _wind_state, "image-regression", wind_reason()),
+        capability("trajectory_sequence", trajectory_engine.state, trajectory_engine.runtime_name,
+                   trajectory_engine.reason, trajectory_engine.identity),
+        capability("trajectory_extrapolation", "ready", "motion_extrapolation"),
+        capability("image_morphology_heuristic", "ready", "image-statistics"),
+        capability("synthetic_demonstration", "ready", "example"),
+    ]}
+
+
+@app.exception_handler(RequestValidationError)
+async def invalid_request(request, exc):
+    return await inference_error(request, HTTPException(422, "Invalid input."))
+
+
+@app.exception_handler(HTTPException)
+async def inference_error(request, exc):
+    code = getattr(exc, "code", "INVALID_INPUT" if exc.status_code < 500 else "INFERENCE_FAILED")
+    return JSONResponse(status_code=exc.status_code, content={
+        "code": code, "detail": exc.detail,
+        "provenance": describe("unavailable", request.url.path, "withheld", ["No prediction produced."]),
+    })
+
+
+def unavailable(code, message):
+    error = HTTPException(503, message)
+    error.code = code
+    return error
+
+
 @app.get("/health", response_model=HealthResponse)
 def get_health():
-    return HealthResponse(status="ok", service="cyclonesense-api-python", version="1.3.0", uptime_seconds=round(time.time()-START_TIME,1), hardware={"engine":"image statistics","gpu":None,"model_mode":"image-analysis-baseline"}, models_loaded={"image_analyzer":True,"trajectory_engine":True,"gradcam_engine":False,"wind_regression":_wind_model is not None,"trajectory_sequence_model":trajectory_engine.available}, telemetry={"satellite_sources":[],"spatial_coverage":None})
+    return HealthResponse(status="ok", service="cyclonesense-api-python", version="1.3.0", uptime_seconds=round(time.time()-START_TIME,1), hardware={"engine":"image statistics","gpu":None,"model_mode":"image-analysis-baseline"}, models_loaded={"image_analyzer":True,"trajectory_engine":True,"gradcam_engine":False,"wind_regression":_wind_model is not None,"trajectory_sequence_model":trajectory_engine.state == "ready"}, telemetry={"satellite_sources":[],"spatial_coverage":None})
 
 @app.post("/predict/pattern", response_model=PatternResponse)
 async def predict_cyclone_pattern(file: UploadFile = File(...)):
     if not file.content_type or not file.content_type.startswith("image/"): raise HTTPException(415,"Please upload an image file.")
-    data = await file.read()
+    data = await file.read(MAX_WIND_UPLOAD_BYTES + 1)
     if not data: raise HTTPException(400,"The uploaded image is empty.")
     if len(data) > 10*1024*1024: raise HTTPException(413,"Image exceeds the 10 MB limit.")
     try: return PatternResponse(**analyze_uploaded_image(data))
@@ -91,7 +157,7 @@ async def predict_wind_speed(
     file: UploadFile = File(...),
     pressure_hpa: float | None = Form(None, ge=800.0, le=1050.0),
 ):
-    """Estimate wind from one IR-style image using the preserved Model A checkpoint.
+    """Validate one IR-style image. Production inference awaits an authorized checkpoint.
 
     An optional observed central pressure adds a second, independent estimate through the
     Atkinson-Holliday relation. It is reported alongside the image estimate and never
@@ -112,13 +178,12 @@ async def predict_wind_speed(
     try:
         model, device = await run_in_threadpool(_get_wind_model)
     except Exception as exc:
-        LOGGER.exception("Could not load the configured wind checkpoint")
-        raise HTTPException(503, "The wind estimation model is unavailable. Check the Model A checkpoint installation.") from exc
+        raise unavailable(wind_reason() or "MODEL_LOAD_FAILED", "Model A checkpoint unavailable. No estimate was produced.") from exc
     try:
         prediction = await run_in_threadpool(predict_wind, model, image_tensor, device)
-    except NonFiniteModelOutputError as exc:
+    except (NonFiniteModelOutputError, ValueError, TypeError) as exc:
         LOGGER.error("Wind model emitted a non-finite output: %s", exc)
-        raise HTTPException(503, "The wind model returned an invalid numeric result. No estimate was produced.") from exc
+        raise unavailable("INVALID_MODEL_OUTPUT", "The wind model returned an invalid numeric result. No estimate was produced.") from exc
     except Exception as exc:
         LOGGER.exception("Wind prediction failed")
         raise HTTPException(503, "Wind estimation failed. Please try a different satellite image.") from exc
@@ -141,12 +206,12 @@ async def predict_wind_speed(
             agreement="close" if abs(difference) <= 10 else "moderate" if abs(difference) <= 25 else "poor",
         )
     return WindPredictionResponse(
-        provenance=describe("experimental_prediction", "image-wind", "ResNet-18 IR image regression",
+        provenance=describe("synthetic_example", "image-wind", "ResNet-18 IR image regression",
                             ["Research TD-C5 thresholds on raw wind. Display clips negative output at zero."],
-                            acquiredAt=None, model="Model A", units={"wind": "kt"}, conversion="normalized output x 100",
+                            acquiredAt=None, model="Synthetic fixture", units={"wind": "kt"}, conversion="normalized output x 100",
                             targetAveragingPeriod="1 minute"),
-        model="Model A ResNet-18 IR wind regression",
-        checkpoint=Path("models/multiyear45_resnet18_ir_weighted.pt").name,
+        model="Synthetic wind fixture",
+        checkpoint=None,
         normalized_model_output=float(prediction.normalized_model_output[0]),
         raw_prediction_kt=raw,
         application_prediction_kt=application,
@@ -166,8 +231,10 @@ async def predict_cyclone_trajectory(payload: TrajectoryRequest):
     observations = [observation.model_dump() for observation in payload.observations]
     try:
         result = await run_in_threadpool(trajectory_engine.forecast, payload.cyclone_id, observations)
+    except InvalidOutput as exc:
+        raise unavailable("INVALID_MODEL_OUTPUT", "Invalid trajectory output.") from exc
     except ValueError as exc:
-        raise HTTPException(422, str(exc)) from exc
+        raise HTTPException(422, "Check ordered fixes, wind_kt and pressure_hpa.") from exc
     except Exception as exc:
         LOGGER.exception("Trajectory forecast failed for %s", payload.cyclone_id)
         raise HTTPException(503, "The trajectory forecast service is unavailable.") from exc
@@ -178,6 +245,7 @@ async def predict_cyclone_trajectory(payload: TrajectoryRequest):
 def predict_cyclone_forecast(payload: ForecastRequest):
     try: return ForecastResponse(**engine.predict_trajectory(payload.cyclone_id,[o.model_dump() for o in payload.observations]))
     except ValueError as exc: raise HTTPException(422, "Invalid forecast inputs.") from exc
+    except InvalidOutput as exc: raise unavailable("INVALID_MODEL_OUTPUT", "Invalid trajectory output.") from exc
     except Exception as exc: raise HTTPException(503, "Research trajectory unavailable.") from exc
 
 @app.get("/cyclones/active")
@@ -193,7 +261,10 @@ def export_geojson(cyclone_id: str = "demo"):
     fixes = [{"lat": 14.2, "lon": 72.1, "wind_kts": 45, "pressure_hpa": 995},
              {"lat": 14.7, "lon": 72.8, "wind_kts": 52, "pressure_hpa": 989},
              {"lat": 15.1, "lon": 73.5, "wind_kts": 58, "pressure_hpa": 984}]
-    result = engine.predict_trajectory("demo", fixes)
+    try:
+        result = engine.predict_trajectory("demo", fixes)
+    except Exception as exc:
+        raise unavailable("INFERENCE_FAILED", "Example trajectory unavailable.") from exc
     points = [[73.5, 15.1]] + [[p["pred_lon"], p["pred_lat"]] for p in result["prognostic_trajectory"]]
     meta = describe("synthetic_example", "demo-track", "Fixed example inputs and research trajectory",
                     ["Illustrative geometry only. No real cyclone."], freshness="not_applicable",

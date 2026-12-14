@@ -34,7 +34,7 @@ export interface TrajectoryForecast {
   status: string;
   cyclone_id: string;
   region: string;
-  provenance?: Provenance & { referenceTime?: string | null; radiusMethod?: string };
+  provenance?: Provenance & { referenceTime?: string | null; radiusMethod?: string; fallbackReason?: string | null };
   forecast_generated_at: string;
   source: "trained-sequence-model" | "physics-extrapolation" | string;
   model: string;

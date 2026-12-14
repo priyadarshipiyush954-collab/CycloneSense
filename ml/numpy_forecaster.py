@@ -122,11 +122,30 @@ class NumpyForecaster:
     @classmethod
     def load(cls, path: str | Path) -> tuple["NumpyForecaster", dict[str, Any]]:
         """Load exported weights and their metadata. Never imports torch."""
-        with np.load(Path(path), allow_pickle=False) as handle:
+        with np.load(path, allow_pickle=False) as handle:
             if _METADATA_KEY not in handle.files:
                 raise ValueError(f"{path} carries no metadata; re-export it with export_numpy_weights.")
             metadata = json.loads(str(handle[_METADATA_KEY]))
             weights = {name: handle[name] for name in handle.files if name != _METADATA_KEY}
+        from ml.artifacts import validate_frame
+        validate_frame(metadata)
+        shapes = {
+            "tabular.0": (64, 7), "tabular.2": (64, 64), "tabular.3": (64,),
+            "fuse.0": (128, 64), "trajectory_head.0": (128, 128), "trajectory_head.2": (16, 128),
+            "intensity_head.0": (128, 128), "intensity_head.2": (16, 128),
+        }
+        expected = {}
+        for layer, shape in shapes.items():
+            expected[layer + ".weight"] = shape
+            expected[layer + ".bias"] = (shape[0],)
+        for suffix in ("ih_l0", "hh_l0"):
+            expected["sequence.weight_" + suffix] = (384, 128)
+            expected["sequence.bias_" + suffix] = (384,)
+        if weights.keys() != expected.keys() or any(
+            value.shape != expected[key] or value.dtype != np.float32 or not np.isfinite(value).all()
+            for key, value in weights.items()
+        ):
+            raise ValueError("Invalid trajectory arrays")
         return cls(weights, metadata), metadata
 
     def _gru_step(self, x: np.ndarray, hidden: np.ndarray) -> np.ndarray:

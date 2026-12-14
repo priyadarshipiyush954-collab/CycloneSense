@@ -25,7 +25,8 @@ class FixedWindModel(nn.Module):
 
 
 @pytest.fixture(autouse=True)
-def clear_wind_model_cache():
+def clear_wind_model_cache(monkeypatch):
+    monkeypatch.setattr(api, "_wind_state", "unknown")
     api._wind_model = None
     api._wind_device = None
     yield
@@ -54,15 +55,15 @@ def test_preprocessing_matches_evaluation_rgb_resize_and_normalization(png_bytes
 
 def test_wind_endpoint_keeps_raw_and_clipped_display_values_separate(png_bytes, monkeypatch):
     loader = Mock(return_value=(FixedWindModel(-0.05), torch.device("cpu")))
-    monkeypatch.setattr(api, "load_wind_model", loader)
+    monkeypatch.setattr(api, "_fixture_loader", loader)
     client = TestClient(api.app)
     response = client.post("/predict/wind", files={"file": ("storm.png", png_bytes, "image/png")})
     assert response.status_code == 200
     body = response.json()
-    assert body["model"] == "Model A ResNet-18 IR wind regression"
-    assert body["checkpoint"] == "multiyear45_resnet18_ir_weighted.pt"
+    assert body["model"] == "Synthetic wind fixture"
+    assert body["checkpoint"] is None
     assert body["unit"] == "kt"
-    assert body["provenance"]["sourceClass"] == "experimental_prediction"
+    assert body["provenance"]["sourceClass"] == "synthetic_example"
     assert body["normalized_model_output"] == pytest.approx(-0.05)
     assert body["raw_prediction_kt"] == pytest.approx(-5.0)
     assert body["application_prediction_kt"] == 0
@@ -72,7 +73,7 @@ def test_wind_endpoint_keeps_raw_and_clipped_display_values_separate(png_bytes, 
 
 def test_model_is_loaded_once_for_multiple_requests(png_bytes, monkeypatch):
     loader = Mock(return_value=(FixedWindModel(0.42), torch.device("cpu")))
-    monkeypatch.setattr(api, "load_wind_model", loader)
+    monkeypatch.setattr(api, "_fixture_loader", loader)
     client = TestClient(api.app)
     for _ in range(2):
         response = client.post("/predict/wind", files={"file": ("storm.png", png_bytes, "image/png")})
@@ -103,7 +104,7 @@ def test_upload_byte_and_decoded_pixel_limits(png_bytes):
 
 
 def test_nonfinite_prediction_is_a_service_error_not_a_zero_estimate(png_bytes, monkeypatch):
-    monkeypatch.setattr(api, "load_wind_model", lambda: (FixedWindModel(float("nan")), torch.device("cpu")))
+    monkeypatch.setattr(api, "_fixture_loader", lambda: (FixedWindModel(float("nan")), torch.device("cpu")))
     response = TestClient(api.app).post("/predict/wind", files={"file": ("storm.png", png_bytes, "image/png")})
     assert response.status_code == 503
     assert "No estimate was produced" in response.json()["detail"]
@@ -112,7 +113,7 @@ def test_nonfinite_prediction_is_a_service_error_not_a_zero_estimate(png_bytes, 
 def test_checkpoint_loading_failure_is_a_clear_service_error(png_bytes, monkeypatch):
     def fail():
         raise FileNotFoundError("missing checkpoint")
-    monkeypatch.setattr(api, "load_wind_model", fail)
+    monkeypatch.setattr(api, "_fixture_loader", fail)
     response = TestClient(api.app).post("/predict/wind", files={"file": ("storm.png", png_bytes, "image/png")})
     assert response.status_code == 503
     assert "Model A checkpoint" in response.json()["detail"]
@@ -140,7 +141,7 @@ def test_real_model_a_checkpoint_predicts_from_a_synthetic_image(png_bytes):
 
 
 def _wind_response(png_bytes, monkeypatch, data=None):
-    monkeypatch.setattr(api, "load_wind_model", lambda: (FixedWindModel(0.9), torch.device("cpu")))
+    monkeypatch.setattr(api, "_fixture_loader", lambda: (FixedWindModel(0.9), torch.device("cpu")))
     client = TestClient(api.app)
     return client.post(
         "/predict/wind",

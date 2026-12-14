@@ -599,6 +599,10 @@ def _intensity_class(peak_wind_kt: float) -> str:
     return "Depression (D)"
 
 
+class InvalidOutput(RuntimeError):
+    pass
+
+
 class TrajectoryEngine:
     """Serves track and intensity forecasts, with or without a trained checkpoint."""
 
@@ -615,6 +619,8 @@ class TrajectoryEngine:
         self._model = None
         self._runtime = "none"
         self._meta: dict[str, Any] = {}
+        self.state = "unknown"
+        self.identity = None
         self._load_attempted = False
         self._load_error: str | None = None
         self._lock = threading.Lock()
@@ -625,49 +631,51 @@ class TrajectoryEngine:
             self._coastline = CoastlineIndex.shared()
         return self._coastline
 
+    @property
+    def runtime_name(self):
+        return self._runtime if self.state == "ready" else "sequence-gru"
+
+    @property
+    def reason(self):
+        return self._load_error
+
     def _ensure_loaded(self) -> None:
-        if self._load_attempted:
-            return
+        from ml.artifacts import PINS, Rejected, load_verified
         with self._lock:
             if self._load_attempted:
                 return
-            self._load_attempted = True
-
-            # Exported weights first: they need only numpy, so this is the path that runs
-            # in deployment. The torch checkpoint is the local and training-time path.
-            if self.exported_path.exists():
-                try:
-                    from ml.numpy_forecaster import NumpyForecaster
-
-                    self._model, self._meta = NumpyForecaster.load(self.exported_path)
-                    self._runtime = "numpy"
-                    return
-                except Exception as exc:
-                    self._load_error = f"Could not load {self.exported_path}: {exc}"
-                    LOGGER.warning("%s Trying the torch checkpoint.", self._load_error)
-
-            if not self.checkpoint_path.exists():
-                if not self._load_error:
-                    self._load_error = (
-                        f"No trajectory weights at {self.exported_path} or {self.checkpoint_path}."
-                    )
-                LOGGER.info("%s Falling back to straight-line extrapolation.", self._load_error)
-                return
+            self.state = "loading"
+            self._load_error = "MODEL_LOADING"
             try:
-                from ml.trajectory_model import load_forecaster
-
-                self._model, self._meta = load_forecaster(self.checkpoint_path)
-                self._runtime = "torch"
-            except Exception as exc:  # a bad checkpoint must not take the API down
-                self._model, self._meta, self._runtime = None, {}, "none"
-                self._load_error = f"Could not load {self.checkpoint_path}: {exc}"
-                LOGGER.warning("%s Falling back to straight-line extrapolation.", self._load_error)
+                for spec in PINS:
+                    if self.checkpoint_path.name != PINS[1].filename:
+                        break
+                    try:
+                        model, meta = load_verified(self.checkpoint_path.parent, spec)
+                    except FileNotFoundError:
+                        continue
+                    self._model, self._meta, self._runtime = model, meta, spec.runtime
+                    self.identity = spec.sha256
+                    self.state, self._load_error = "ready", None
+                    return
+                self.state, self._load_error = "missing", "ARTIFACT_MISSING"
+            except Rejected as exc:
+                self.state = {"ARTIFACT_UNVERIFIED": "unverified", "ARTIFACT_INTEGRITY_FAILED": "verification_failed"}.get(exc.code, "incompatible")
+                self._load_error = exc.code
+            except ImportError:
+                self.state, self._load_error = "unsupported_runtime", "RUNTIME_UNSUPPORTED"
+            except ValueError:
+                self.state, self._load_error = "incompatible", "ARTIFACT_INCOMPATIBLE"
+            except Exception:
+                self.state, self._load_error = "failed", "MODEL_LOAD_FAILED"
+            finally:
+                self._load_attempted = True
 
     @property
     def available(self) -> bool:
         """True when a trained checkpoint is loaded and inference will use it."""
         self._ensure_loaded()
-        return self._model is not None
+        return self.state == "ready"
 
     @property
     def runtime(self) -> str:
@@ -702,6 +710,10 @@ class TrajectoryEngine:
                 predicted = self._model(torch.tensor(features))
             delta = predicted["delta"][0].cpu().numpy()
             intensity = predicted["intensity"][0].cpu().numpy()
+        if delta.shape != (len(TARGET_LEADS), 2) or intensity.shape != delta.shape:
+            raise InvalidOutput("Invalid model dimensions")
+        if not np.isfinite(delta).all() or not np.isfinite(intensity).all():
+            raise InvalidOutput("Invalid model values")
         return delta * DELTA_SCALE_DEG, denormalise_intensity(intensity)
 
     def _extrapolated_deltas(self, prepared: PreparedSequence) -> tuple[np.ndarray, np.ndarray]:
@@ -747,7 +759,10 @@ class TrajectoryEngine:
         self._ensure_loaded()
 
         if self._model is not None:
-            deltas, intensity = self._model_deltas(prepared)
+            try:
+                deltas, intensity = self._model_deltas(prepared)
+            except (KeyError, IndexError, TypeError, ValueError) as exc:
+                raise InvalidOutput("Invalid sequence result") from exc
             source = "trained-sequence-model"
             model_name = (
                 "BayOfBengalCycloneForecaster "
@@ -761,8 +776,10 @@ class TrajectoryEngine:
             model_name = "Straight-line extrapolation of the last observed motion vector"
             disclaimer = FALLBACK_DISCLAIMER
 
+        if deltas.shape != (len(TARGET_LEADS), 2) or intensity.shape != deltas.shape:
+            raise InvalidOutput("Invalid forecast dimensions")
         if not np.isfinite(deltas).all() or not np.isfinite(intensity).all():
-            raise ValueError("Nonfinite forecast output")
+            raise InvalidOutput("Nonfinite forecast output")
         generated = (generated_at or datetime.now(timezone.utc)).astimezone(timezone.utc).isoformat()
         artifact = (self.exported_path if self._runtime == "numpy" else self.checkpoint_path).name if self._model is not None else None
         radii = self.lead_radii_km()
@@ -770,6 +787,7 @@ class TrajectoryEngine:
             "experimental_prediction" if artifact else "heuristic_estimate", "trajectory", source,
             ["Research only. Radius is uncalibrated. Coastal proximity does not establish exposure."],
             generatedAt=generated, referenceTime=reference, model=model_name if artifact else None,
+            artifactSha256=self.identity, fallbackReason=self._load_error,
             artifact=artifact, recordId=cyclone_id, officialAvailability="not_integrated",
             units={"position": "degrees", "wind": "kt", "pressure": "hPa", "distance": "km", "lead": "h"},
             qualityFlags=prepared.imputed, averagingPeriod=None,
@@ -792,7 +810,7 @@ class TrajectoryEngine:
             lon = wrap_longitude(prepared.lon0 + float(deltas[index][1]))
             wind, pressure = _clamp_intensity(float(intensity[index][0]), float(intensity[index][1]))
             if not -90 <= lat <= 90:
-                raise ValueError("Invalid projected latitude")
+                raise InvalidOutput("Invalid projected latitude")
             waypoints.append(
                 {
                     "forecast_hour": int(lead),

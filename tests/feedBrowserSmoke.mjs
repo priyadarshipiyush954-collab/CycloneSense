@@ -47,19 +47,51 @@ app.post("/api/predict/trajectory", (_req, res) => {
       lon: 88, wind_kt: 45, pressure_hpa: 990, uncertainty_radius_km: 40 })),
   });
 });
+const windCases = {
+  missing: "Model A weights are missing.",
+  verification_failed: "Wind artifact verification failed.",
+  unsupported_runtime: "Image regression is unsupported on this runtime.",
+  offline: "Wind model status unknown.",
+  fixture: "Synthetic example ready.",
+};
+app.get("/api/capabilities", (_req, res) => {
+  if (scenario === "offline") return res.sendStatus(503);
+  const state = scenario in windCases ? scenario : "missing";
+  res.json({ capabilities: [{ id: "image_wind_regression", state, available: state === "fixture",
+    method: state === "fixture" ? "synthetic_example" : "image-regression" }] });
+});
+app.post("/api/predict/wind", (_req, res) => {
+  res.json({ provenance: { sourceClass: "synthetic_example" }, unit: "kt", category: "Fixture",
+    raw_prediction_kt: 42, application_prediction_kt: 42, normalized_model_output: 0.42 });
+});
 app.use("/api", (_req, res) => res.status(503).json({ detail: "offline fixture" }));
 app.get("/", async (_req, res) => {
   const html = await readFile("dist/index.html", "utf8");
-  res.type("html").send(scenario === "replay" ? html.replace("</body>", '<script src="/select-replay.js"></script></body>') : html);
+  res.type("html").send((scenario === "replay" || scenario in windCases) ? html.replace("</body>", '<script src="/select-replay.js"></script></body>') : html);
 });
 app.get("/select-replay.js", (_req, res) => {
+  if (scenario !== "replay") {
+    res.type("js").send(`
+      const timer = setInterval(() => {
+        const input = document.querySelector("#wind-image");
+        if (!input || !document.body.innerText.includes(${JSON.stringify(windCases[scenario])})) return;
+        clearInterval(timer);
+        const files = new DataTransfer();
+        files.items.add(new File(["fixture"], "fixture.png", { type: "image/png" }));
+        input.files = files.files;
+        input.dispatchEvent(new Event("change", { bubbles: true }));
+        setTimeout(() => document.querySelector(".wind-submit").click(), 100);
+      }, 50);
+    `);
+    return;
+  }
   res.type("js").send("const timer = setInterval(() => { const button = document.querySelector('.tj-demo-row button:nth-child(2)'); if (button) { clearInterval(timer); button.click(); } }, 50);");
 });
 app.use(express.static("dist"));
 const server = app.listen(0, "127.0.0.1");
 await new Promise((ok, fail) => { server.once("listening", ok); server.once("error", fail); });
 try {
-  for (scenario of ["unavailable", "unknown", "healthy", "partial", "stale", "confirmed-empty", "unconfirmed-empty", "failed-after-zero", "replay"]) {
+  for (scenario of ["unavailable", "unknown", "healthy", "partial", "stale", "confirmed-empty", "unconfirmed-empty", "failed-after-zero", "replay", ...Object.keys(windCases)]) {
     const { stdout } = await promisify(execFile)(browser, ["--headless", "--disable-gpu", "--no-first-run",
       "--disable-background-networking", "--disable-extensions", "--user-data-dir=" + profile,
       "--virtual-time-budget=2500", "--dump-dom", "http://127.0.0.1:" + server.address().port],
@@ -68,6 +100,12 @@ try {
     assert.match(stdout, /No official advisory feed is integrated/);
     assert.match(stdout, /Acquisition time unknown/);
     assert.match(stdout, /Historical replay uses NOAA IBTrACS/);
+    if (scenario in windCases) {
+      assert.ok(stdout.includes(windCases[scenario]), scenario);
+      assert.match(stdout, /fixture.png/);
+      if (scenario === "fixture") assert.match(stdout, /Synthetic wind example/);
+      else assert.match(stdout, /class="wind-submit"[^>]*disabled/);
+    }
     if (scenario === "healthy" || scenario === "partial") {
       assert.match(stdout, /Observation time unknown/);
       assert.match(stdout, /Experimental waypoints with uncalibrated error radii/);
@@ -78,6 +116,7 @@ try {
       assert.match(stdout, /Historical best track from NOAA IBTrACS/);
       assert.match(stdout, /Experimental replay against historical best track/);
       assert.match(stdout, /Motion extrapolation/);
+      assert.match(stdout, /Trained trajectory unavailable/);
       assert.doesNotMatch(stdout, /\b0 active\b/);
     } else if (scenario === "unavailable" || scenario === "unknown") {
       assert.match(stdout, scenario === "unavailable" ? /GDACS feed unavailable/ : /GDACS status not established/);

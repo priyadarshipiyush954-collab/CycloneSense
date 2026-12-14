@@ -220,7 +220,7 @@ class WindPredictionResponse(BaseModel):
     provenance: ScientificSource
     status: str = "success"
     model: str
-    checkpoint: str
+    checkpoint: str | None
     unit: str = "kt"
     normalized_model_output: float
     raw_prediction_kt: float

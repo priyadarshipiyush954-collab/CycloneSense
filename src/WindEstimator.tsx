@@ -1,4 +1,4 @@
-import { useRef, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 
 type MultiMetric = {
   observed_pressure_hpa: number;
@@ -10,7 +10,7 @@ type MultiMetric = {
 };
 
 type WindResult = {
-  provenance?: { generatedAt?: string };
+  provenance?: { generatedAt?: string; sourceClass?: string };
   status: string;
   model: string;
   unit: string;
@@ -36,7 +36,40 @@ function endpoint() {
   return configured ? `${configured}/predict/wind` : "/api/predict/wind";
 }
 
+const capabilityText: Record<string, string> = {
+  unknown: "Wind model status unknown.",
+  missing: "Model A weights are missing.",
+  unverified: "Model A weights have no trusted manifest.",
+  disabled: "Wind model disabled.",
+  loading: "Wind model is initializing.",
+  verification_failed: "Wind artifact verification failed.",
+  unsupported_runtime: "Image regression is unsupported on this runtime.",
+  incompatible: "Wind artifact is incompatible.",
+  failed: "Wind model initialization failed.",
+  ready: "Experimental wind model ready.",
+  fixture: "Synthetic example ready.",
+};
+
 export function WindEstimator() {
+  const [capability, setCapability] = useState("unknown");
+  const enabled = capability === "ready" || capability === "fixture";
+  useEffect(() => {
+    const controller = new AbortController();
+    const url = endpoint().replace(/\/predict\/wind$/, "/capabilities");
+    fetch(url, { signal: AbortSignal.any([controller.signal, AbortSignal.timeout(6000)]), cache: "no-store" })
+      .then(async response => {
+        if (!response.ok) return;
+        const body = await response.json();
+        const wind = body.capabilities.find((item: { id: string }) => item.id === "image_wind_regression");
+        if (!wind || controller.signal.aborted) return;
+        if (wind.state === "ready") {
+          if (wind.available === true && wind.artifactVerified === true) setCapability("ready");
+        } else if (wind.state === "fixture") {
+          if (wind.available === true && wind.method === "synthetic_example") setCapability("fixture");
+        } else if (Object.hasOwn(capabilityText, wind.state)) setCapability(wind.state);
+      }).catch(() => setCapability("unknown"));
+    return () => controller.abort();
+  }, []);
   const [file, setFile] = useState<File | null>(null);
   const [pressure, setPressure] = useState("");
   const [result, setResult] = useState<WindResult | null>(null);
@@ -63,7 +96,7 @@ export function WindEstimator() {
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!file || loading) return;
+    if (!enabled || !file || loading) return;
     setLoading(true);
     setError("");
     setResult(null);
@@ -81,6 +114,8 @@ export function WindEstimator() {
       }
       if (![payload.raw_prediction_kt, payload.application_prediction_kt, payload.normalized_model_output].every(Number.isFinite)
         || payload.application_prediction_kt < 0 || payload.unit !== "kt") throw new Error("Wind estimate unavailable.");
+      const expected = capability === "fixture" ? "synthetic_example" : "experimental_prediction";
+      if (payload.provenance?.sourceClass !== expected) throw new Error("Wind result source unavailable.");
       setResult(payload as WindResult);
     } catch (cause) {
       setError(cause instanceof DOMException && cause.name === "TimeoutError"
@@ -102,6 +137,7 @@ export function WindEstimator() {
         </div>
         <span className="wind-model">Experimental image regression</span>
       </div>
+      <p role="status">{capabilityText[capability]}</p>
       <form className="wind-form" onSubmit={submit}>
         <label className="wind-file" htmlFor="wind-image">
           <span>{file ? file.name : "Choose a satellite image"}</span>
@@ -134,7 +170,7 @@ export function WindEstimator() {
           />
           <small id="wind-pressure-help">hPa, 800 to 1050</small>
         </label>
-        <button className="wind-submit" type="submit" disabled={!file || loading}>
+        <button className="wind-submit" type="submit" disabled={!enabled || !file || loading}>
           {loading && <span className="wind-spinner" aria-hidden="true" />}
           {loading ? "Estimating…" : "Estimate wind"}
         </button>
@@ -145,7 +181,7 @@ export function WindEstimator() {
         {result && (
           <div className="wind-result">
             <div className="wind-display">
-              <span>Experimental wind estimate</span>
+              <span>{result.provenance?.sourceClass === "synthetic_example" ? "Synthetic wind example" : "Experimental wind estimate"}</span>
               <strong>{result.application_prediction_kt.toFixed(1)} <small>kt</small></strong>
               <b>Research TD–C5 bin · {result.category}</b>
             </div>

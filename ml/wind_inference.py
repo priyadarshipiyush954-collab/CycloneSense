@@ -47,6 +47,8 @@ def preprocess_wind_image(data: bytes) -> torch.Tensor:
             width, height = image.size
             if width < 1 or height < 1 or width * height > MAX_IMAGE_PIXELS:
                 raise InvalidWindImageError("Image dimensions are invalid or exceed the 40 megapixel limit.")
+            if max(width, height) > 16 * min(width, height):
+                raise InvalidWindImageError("Unsupported image aspect ratio.")
             image.load()
             rgb = image.convert("RGB")
     except InvalidWindImageError:
@@ -96,7 +98,7 @@ def predict_wind(model: nn.Module, images: torch.Tensor, device: str | torch.dev
         output = model(inputs)
     if not isinstance(output, torch.Tensor):
         raise TypeError("Wind model must return a torch.Tensor.")
-    if output.ndim < 1 or output.shape[-1] != 1:
+    if output.shape != (len(images), 1):
         raise ValueError(
             f"Wind model must return one normalized value per image; got shape {tuple(output.shape)}."
         )
