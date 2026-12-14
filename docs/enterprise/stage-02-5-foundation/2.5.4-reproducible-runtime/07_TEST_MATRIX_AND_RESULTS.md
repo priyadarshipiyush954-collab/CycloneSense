@@ -35,4 +35,12 @@ Each clean sync and check succeeded. The sparse kaggle_trial/tracks.csv was rest
 
 Offline Edge tested unavailable, unknown, healthy, partial, stale, confirmed empty, unconfirmed empty, failed refresh after zero, replay during outage, missing wind, verification failure, unsupported wind, HTTP 503, connection loss and synthetic submission. Frontend build metadata had unknown SHA. Replay retained fallback and outage labels. The synthetic fixture supplies no real Model A evidence.
 
-CI YAML parsed locally. Read-only PR jobs now run web checks, isolated Python tests, Linux symlink checks and local Docker verification with a container-backed browser case. No CI job ran on this branch. The last case, Linux lock installations, Docker builds, shutdown and restart remain blocked. No deployment or publishing workflow was executed. Acceptance remains BLOCKED for gates 9, 10 and 16 and the dependent integration coverage.
+## Linux CI · passed
+
+[Run 49227715105](https://github.com/priyadarshipiyush954-collab/CycloneSense/actions/runs/49227715105) checked out the GitHub PR test merge da581d95698f4f8502d70a3dad28ca9a39bf9904 for branch head 5fc547ebb253bf8d7e5d793270cd7c73a8a7a60e. This did not merge the PR. All three jobs exited successfully.
+
+- app installed npm 12.2.0 on Node 24.20.0, ran the clean install, 85 passing web tests, typecheck, production build, 15 Chrome scenarios and evidence count.
+- python used CPython 3.12.14 with separate .light and .test environments. Each ran python -m pip install --only-binary=:all: --require-hashes -r requirements/locks/PROFILE-linux.txt and python -m pip check. scripts/check_trajectory.py passed. python -m pytest -q tests/test_artifacts.py::test_link_escape passed with two warnings. The combined suite above passed 218 with zero failures, zero skips, one real Model A deselection and five warnings. The focused link test is included in 218.
+- docker executed bash scripts/check_containers.sh. Both images built and restarted, including CPU research pip check. CHECK_RESEARCH=1 ran 16 browser scenarios including the actual container capability, with other responses fixture-backed. The repeated 15 scenarios do not represent new independent coverage.
+
+The Windows-only limitations above are retained as local observations. No hosted execution, registry push or operational validation.

@@ -11,4 +11,11 @@ Both images check /ready. The production monitor requires built HTML, coast and 
 
 ## Execution boundary
 
-docker version could not run because Docker was not found. No Docker daemon, build, startup, runtime UID check, graceful stop, restart, image size or final image ID verified. Git Bash syntax check passed for scripts/check_containers.sh. Run bash scripts/check_containers.sh in a disposable Linux checkout after npm build with CHROMIUM_BIN set. It builds without layer reuse, tests each image on loopback, checks UID and both pinned decoders, stops and restarts, then exercises browser capability integration. No push. A temporary Windows copy of the Python file selection needed the Windows research lock for Windows metadata. With only the Linux lock it returned null and the check failed as designed. Adding the matching lock passed. This is native evidence only.
+Windows lacked Docker. The Ubuntu 24.04 Docker job executed bash scripts/check_containers.sh against the PR test merge. Both no-cache builds ran locally on the runner. Both passed UID, readiness and health checks on loopback, graceful stop and restart. The isolated monitor served replay with its research peer absent. The API verified both decoders, reported missing wind and transitioned from cold to verified NumPy on requests. The browser repeated all 15 fixtures and passed the additional container capability case.
+
+| Image | Docker image ID | Inspect size in bytes |
+|---|---|---:|
+| monitoring | sha256:cb16e10b7ac27ef31572b9346cf70dda10e5258125d5af1bb19bae429d0665b7 | 246318134 |
+| research-api | sha256:8ca24eeaaa1309803ff96e6d1132bb94878e0aabe80cefef6fbb10bdb9630a3a | 1111822856 |
+
+[Docker job logs](https://github.com/priyadarshipiyush954-collab/CycloneSense/actions/runs/49227715105/job/151444296307). The images were ephemeral and unpublished. An earlier Windows copy of the selected research files reported a null lock digest when given only the Linux lock. Using the Windows lock passed.

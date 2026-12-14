@@ -37,7 +37,7 @@ npm run typecheck    # tsc --noEmit over src, server and tests
 
 Use Node 24.x (tested 24.20.0 with npm 12.2.0). Monitoring needs no Python or weights. On PowerShell use npm.cmd and set $env:NODE_ENV="production" before npm.cmd start for a built site. Leave NODE_ENV unset while installing build tools. The site listens on port 3000. Use /health for liveness, /ready for required files and /api/capabilities for the optional research service.
 
-Use uv 0.12.5 and CPython 3.12 (tested 3.12.14) on x86-64. Select trajectory, research or test. Each command below creates an isolated environment. Linux is a verification target pending CI.
+Use uv 0.12.5 and CPython 3.12 (tested 3.12.14) on x86-64. Select trajectory, research or test. Each command below creates an isolated environment. Ubuntu 24.04 x86-64 passed the locked profile checks in CI.
 
 PowerShell
 
@@ -65,7 +65,7 @@ For research, repeat the setup through the dependency check with p set to resear
 
 For regression, repeat through the check with p set to test. Use the [exact suites and environment notes](docs/enterprise/stage-02-5-foundation/2.5.4-reproducible-runtime/07_TEST_MATRIX_AND_RESULTS.md). Set CHROMIUM_BIN to the local Chromium or Edge executable before running node tests/feedBrowserSmoke.mjs after the build.
 
-Docker commands below are pending Linux verification. Start the monitoring image alone with docker compose up --build web or both with docker compose up --build. Check http://127.0.0.1:3000/ready and http://127.0.0.1:8000/capabilities when applicable. Stop with docker compose down.
+CI verified both Dockerfiles directly. Compose is a convenience path and was not exercised by CI. Start the monitoring image alone with docker compose up --build web or both with docker compose up --build. Check http://127.0.0.1:3000/ready and http://127.0.0.1:8000/capabilities when applicable. Stop with docker compose down.
 
 If installation fails, check node -v, the selected Python minor, wheel architecture, disk space and index access. Keep hashes enabled. Restore missing replay resources only from the trusted revision after checking for local edits. An unreachable research backend leaves monitoring available. For a rejected artifact, disable inference, verify the pin and restart after review. Where Docker is unavailable use native checks and record container validation as blocked. The [serverless check](docs/enterprise/stage-02-5-foundation/2.5.4-reproducible-runtime/05_VERCEL_RUNTIME_COMPATIBILITY.md) verifies a local selection only.
 
