@@ -1,4 +1,9 @@
 {
+  "git": {
+    "deploymentEnabled": {
+      "feat/stage-2-5-4-reproducible-runtime": false
+    }
+  },
   "framework": "vite",
   "installCommand": "npm ci --ignore-scripts --no-audit --no-fund",
   "buildCommand": "npx --no-install vite build",
