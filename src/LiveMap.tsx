@@ -49,7 +49,7 @@ const tiles = (x: Variant, time: string, opts: L.TileLayerOptions): L.TileLayer 
 
 const ALERT_COLOR: Record<string, string> = { Red: "#ef4444", Orange: "#f97316", Green: "#22c55e" };
 
-// Observed track, forecast path and cone. Distinct enough to tell apart over bright
+// Reported or historical track, forecast path and cone. Distinct enough to tell apart over bright
 // true-colour cloud and over dark infrared alike.
 const TRACK_PAST = "#22d3ee";
 const TRACK_FUTURE = "#f472b6";
@@ -73,7 +73,7 @@ interface Props {
   cyclones: ActiveCyclone[];
   selectedId: string | null;
   onSelect: (id: string) => void;
-  /** Observed track of the selected storm, oldest first. */
+  /** Reported or historical track of the selected storm, oldest first. */
   pastTrack: [number, number][];
   /** Model forecast for the selected storm, or null while it loads or fails. */
   forecast: TrajectoryForecast | null;
@@ -171,7 +171,7 @@ export function LiveMap({ layer, variant, under, time, opacity, showCoast, showL
     }
   }, [cyclones, markerLabel, selectedId, showStorms, onSelect]);
 
-  // Observed track, cone of uncertainty, forecast path, then the labelled waypoints.
+  // Reported or historical track, cone of uncertainty, forecast path, then the labelled waypoints.
   // Everything is rebuilt from scratch each time, so layers cannot accumulate across
   // selections or re-renders.
   useEffect(() => {
@@ -184,7 +184,7 @@ export function LiveMap({ layer, variant, under, time, opacity, showCoast, showL
       L.polyline(pastTrack, { color: "#0b1220", weight: 5, opacity: 0.45, interactive: false }).addTo(group);
       L.polyline(pastTrack, { color: TRACK_PAST, weight: 2.5, opacity: 0.95, interactive: false })
         .addTo(group)
-        .bindTooltip("Observed track", { sticky: true });
+        .bindTooltip("Reported or historical track", { sticky: true });
     }
 
     if (!forecast || !forecast.waypoints.length) return;
@@ -221,8 +221,8 @@ export function LiveMap({ layer, variant, under, time, opacity, showCoast, showL
         fillOpacity: 1,
       }).addTo(group);
       marker.bindTooltip(
-        `<b>+${point.forecast_hour} h</b><br>${point.wind_kt.toFixed(0)} kt · ${point.pressure_hpa.toFixed(0)} hPa` +
-          `<br>±${point.uncertainty_radius_km.toFixed(0)} km`,
+        `<b>Experimental +${point.forecast_hour} h</b><br>${point.wind_kt.toFixed(0)} kt · ${point.pressure_hpa.toFixed(0)} hPa` +
+          `<br>Uncalibrated radius ${point.uncertainty_radius_km.toFixed(0)} km`,
         { direction: "top" },
       );
       if (highlight) {
@@ -239,11 +239,11 @@ export function LiveMap({ layer, variant, under, time, opacity, showCoast, showL
       L.polyline(fromForecastPoint, { color: "#0b1220", weight: 5, opacity: 0.45, interactive: false }).addTo(group);
       L.polyline(fromForecastPoint, { color: TRACK_ACTUAL, weight: 2.5, opacity: 0.95, interactive: false })
         .addTo(group)
-        .bindTooltip("What the storm actually did", { sticky: true });
+        .bindTooltip("Historical best track", { sticky: true });
       const landed = actualTrack[actualTrack.length - 1];
       L.circleMarker(landed, { radius: 5, color: "#0b1220", weight: 1.5, fillColor: TRACK_ACTUAL, fillOpacity: 1 })
         .addTo(group)
-        .bindTooltip("Actual position at the end of the forecast window", { direction: "top" });
+        .bindTooltip("Last available historical fix", { direction: "top" });
     }
 
     const landfall = forecast.landfall_estimate;

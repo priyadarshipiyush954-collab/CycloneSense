@@ -9,19 +9,22 @@
 // Parsing stays defensive, like the event list: a field GDACS stops sending becomes
 // null, never a guess.
 
+import { provenance, utcStamp, type Provenance } from "../shared/provenance.js";
+
 export interface TrackPoint {
   lat: number;
   lon: number;
   time: string | null; // ISO UTC, or null when the label was unreadable
-  observed: boolean; // false once past `todate`: GDACS's forecast, not an observation
+  observed: boolean | null; // false once past `todate`: GDACS's forecast, not an observation
 }
 
 export interface CycloneTrack {
+  provenance: Provenance;
   eventId: string;
   name: string;
   asOf: string | null; // the moment the observed track ends and the forecast begins
-  /** Which field asOf came from. "now" means GDACS supplied no usable date. */
-  asOfSource: "todate" | "datemodified" | "now" | "none";
+  /** Provider cutoff, when supplied. */
+  asOfSource: "todate" | "none";
   points: TrackPoint[];
   observed: TrackPoint[];
   forecast: TrackPoint[];
@@ -31,6 +34,7 @@ export interface CycloneTrack {
 const TTL_MS = 10 * 60 * 1000;
 
 const emptyTrack = (): CycloneTrack => ({
+  provenance: provenance("unavailable", "GDACS", "TC geometry", null, ["No classified track available."]),
   eventId: "",
   name: "",
   asOf: null,
@@ -45,11 +49,8 @@ const emptyTrack = (): CycloneTrack => ({
  *  but appending "Z" unconditionally turned an offset-bearing value into NaN, and a NaN
  *  divider silently relabelled every forecast point as an observation. */
 export function parseGdacsDate(value: unknown): number | null {
-  const text = String(value ?? "").trim();
-  if (!text) return null;
-  const hasZone = /(Z|z|[+-]\d\d:?\d\d)$/.test(text);
-  const stamp = Date.parse(hasZone ? text : text + "Z");
-  return Number.isFinite(stamp) ? stamp : null;
+  const stamp = utcStamp(value);
+  return stamp ? Date.parse(stamp) : null;
 }
 
 function classIndex(value: unknown, prefix: string): number | null {
@@ -68,19 +69,21 @@ export function labelToIso(label: unknown, fromdate: unknown): string | null {
   const month = Number(match[2]);
   const hour = Number(match[3]);
   const minute = Number(match[4]);
-  if (month < 1 || month > 12 || day < 1 || day > 31 || hour > 23) return null;
-  const start = Date.parse(String(fromdate ?? "") + "Z");
-  const year = Number.isFinite(start) ? new Date(start).getUTCFullYear() : new Date().getUTCFullYear();
+  if (month < 1 || month > 12 || day < 1 || day > 31 || hour > 23 || minute > 59) return null;
+  const start = parseGdacsDate(fromdate);
+  if (start === null) return null;
+  const year = new Date(start).getUTCFullYear();
   let stamp = Date.UTC(year, month - 1, day, hour, minute);
   if (!Number.isFinite(stamp)) return null;
   if (Number.isFinite(start) && stamp < start - 7 * 86_400_000) {
     stamp = Date.UTC(year + 1, month - 1, day, hour, minute); // the event crossed New Year
   }
-  return new Date(stamp).toISOString();
+  const date = new Date(stamp);
+  return date.getUTCDate() === day && date.getUTCMonth() === month - 1 ? date.toISOString() : null;
 }
 
 const isLonLat = (point: unknown): point is [number, number] =>
-  Array.isArray(point) && typeof point[0] === "number" && typeof point[1] === "number";
+  Array.isArray(point) && typeof point[0] === "number" && typeof point[1] === "number" && Math.abs(point[0]) <= 180 && Math.abs(point[1]) <= 90;
 
 /** Mean of a polygon ring: for a GDACS point-radii polygon this is its centre. */
 function ringCentre(coordinates: unknown): [number, number] | null {
@@ -104,15 +107,9 @@ export function parseCycloneTrack(geojson: any): CycloneTrack {
   if (!features.length) return emptyTrack();
 
   const first = features[0]?.properties ?? {};
-  // The divider between observed and forecast. Falling back to the event's last
-  // modification, then to the clock, keeps the split meaningful when `todate` is absent;
-  // defaulting to "everything is observed" would caption GDACS's forecast as fact.
-  const fromTodate = parseGdacsDate(first.todate);
-  const fromModified = parseGdacsDate(first.datemodified);
-  const dividerMs = fromTodate ?? fromModified ?? Date.now();
-  const asOfSource: CycloneTrack["asOfSource"] =
-    fromTodate !== null ? "todate" : fromModified !== null ? "datemodified" : "now";
-  const asOf = new Date(dividerMs).toISOString();
+  const dividerMs = parseGdacsDate(first.todate);
+  const asOfSource = dividerMs === null ? "none" : "todate";
+  const asOf = dividerMs === null ? null : new Date(dividerMs).toISOString();
 
   const segments = features
     .map((feature) => ({ index: classIndex(feature?.properties?.Class, "Line_Line_"), geometry: feature?.geometry }))
@@ -154,12 +151,9 @@ export function parseCycloneTrack(geojson: any): CycloneTrack {
     centres = labelled.map((point) => ringCentre(point.geometry?.coordinates)).filter(Boolean) as [number, number][];
   }
 
-  // An unreadable label inherits the previous point's side of `todate` rather than
-  // silently becoming a forecast point.
-  let observed = true;
   const points: TrackPoint[] = centres.map(([lat, lon], index) => {
     const time = labelToIso(labelByIndex.get(index), first.fromdate);
-    if (time !== null) observed = Date.parse(time) <= dividerMs;
+    const observed = time !== null && dividerMs !== null ? Date.parse(time) <= dividerMs : null;
     return { lat, lon, time, observed };
   });
 
@@ -168,13 +162,15 @@ export function parseCycloneTrack(geojson: any): CycloneTrack {
   );
 
   return {
+    provenance: provenance("provider_reported", "GDACS", "TC geometry", "Provider line and polygon geometry",
+      ["Undated or unclassifiable positions are withheld from both track subsets."], { recordId: first.eventid == null ? null : String(first.eventid), units: { position: "degrees" } }),
     eventId: String(first.eventid ?? ""),
     name: String(first.eventname || first.name || "Unnamed system"),
     asOf,
     asOfSource,
     points,
     observed: points.filter((point) => point.observed),
-    forecast: points.filter((point) => !point.observed),
+    forecast: points.filter((point) => point.observed === false),
     cone: coneFeature ? ringToLatLng(coneFeature.geometry.coordinates) : null,
   };
 }
@@ -219,6 +215,7 @@ export async function getCycloneTrack(
     if (!res.ok) throw new Error("GDACS geometry responded " + res.status);
     const track = parseCycloneTrack(await res.json());
     const at = Date.now();
+    track.provenance.retrievedAt = new Date(at).toISOString();
     trackCache.set(key, { at, track });
     return { ok: true, fetchedAt: new Date(at).toISOString(), track, source };
   } catch (err) {
@@ -232,7 +229,7 @@ export async function getCycloneTrack(
       fetchedAt: null,
       track: null,
       source,
-      error: String((err as Error)?.message ?? err).slice(0, 200),
+      error: "GDACS geometry unavailable",
     };
   }
 }

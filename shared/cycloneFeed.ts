@@ -1,7 +1,11 @@
+import { provenance, type Provenance, type providerWind } from "./provenance.js";
+
 export type FeedHealthState = "healthy" | "degraded" | "stale" | "unavailable" | "unknown";
 export type Failure = "provider_timeout" | "provider_http" | "invalid_json" | "invalid_schema" | "network_error";
 export interface ActiveCyclone {
   id: string;
+  windSource?: ReturnType<typeof providerWind>;
+  provenance?: Provenance;
   episodeId: string | null;
   name: string;
   nio: boolean;
@@ -27,6 +31,7 @@ export interface ActiveCycloneResult {
   provider: "GDACS";
   product: "cyclone-events";
   scope: string;
+  provenance: Provenance;
   policy: string;
   state: FeedHealthState;
   complete: boolean;
@@ -57,6 +62,7 @@ export function feedResult(snapshot: Snapshot | null, cyclones: ActiveCyclone[],
   const currentCount = state === "healthy" && (count !== 0 || snapshot?.canAssertAbsence) ? count : null;
   return {
     provider: "GDACS", product: "cyclone-events", scope: "Worldwide GDACS 10-day TC search (first 100 features)",
+    provenance: provenance(snapshot ? "provider_reported" : state === "unknown" ? "unknown" : "unavailable", "GDACS", "cyclone-events", "Capped TC event search", ["Secondary event awareness; regional absence unverified."], { observedAt: null, retrievedAt: snapshot?.receivedAt ?? null }),
     policy: "gdacs-retrieval-v1", state, currentCount, lastAttempt, lastSuccess: snapshot?.receivedAt ?? null,
     freshnessDeadline: snapshot?.freshnessDeadline ?? null, sourceTime: snapshot?.sourceTime ?? null,
     lastKnown: snapshot, complete: snapshot?.complete ?? false, canAssertAbsence: snapshot?.canAssertAbsence ?? false,

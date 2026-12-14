@@ -160,8 +160,9 @@ export function App() {
     fly([(Math.min(...lats) + Math.max(...lats)) / 2, (Math.min(...lons) + Math.max(...lons)) / 2], 5);
     setScore(null);
     setFc({ s: "loading" });
-    fetchTrajectory(demoStorm.name, hindcastObservations(demoStorm, demoIndex, demoSet?.input_fixes ?? 4), ctl.signal)
+    fetchTrajectory(demoStorm.id, hindcastObservations(demoStorm, demoIndex, demoSet?.input_fixes ?? 4), ctl.signal, "ibtracs")
       .then((forecast) => {
+        if (ctl.signal.aborted) return;
         setFc({ s: "ok", f: forecast });
         setScore(scoreHindcast(forecast.waypoints, actual));
       })
@@ -193,9 +194,10 @@ export function App() {
       } catch { /* no track geometry: fall back to the reported centre below */ }
       const observations = observed.length
         ? observationsFromTrack(observed, sel.windKt)
-        : [{ lat: sel.lat, lon: sel.lon, ...(sel.windKt ? { wind_kt: sel.windKt } : {}) }];
+        : [{ lat: sel.lat, lon: sel.lon, ...(sel.windKt != null ? { wind_kt: sel.windKt } : {}) }];
       try {
-        setFc({ s: "ok", f: await fetchTrajectory(sel.name, observations, ctl.signal) });
+        const forecast = await fetchTrajectory(sel.id, observations, ctl.signal, "gdacs");
+        if (!ctl.signal.aborted) setFc({ s: "ok", f: forecast });
       } catch (cause) {
         if (!ctl.signal.aborted) setFc({ s: "err", msg: String((cause as Error)?.message ?? cause).slice(0, 180) });
       }
@@ -281,10 +283,10 @@ export function App() {
           <a className="btn" href="https://mausam.imd.gov.in/" target="_blank" rel="noreferrer"><Icon name="bell" size={16} />Official warnings</a>
         </header>
 
-        <p className="summary card" style={{ ["--i" as string]: 0 }}><b>Situation summary</b> {status} <small>GDACS event awareness. Refer to IMD for official warnings.</small></p>
+        <p className="summary card" style={{ ["--i" as string]: 0 }}><b>Situation summary</b> {status} <small>GDACS event awareness. No official advisory feed is integrated. Refer to IMD for official warnings.</small></p>
 
         <div className="grid">
-          <Card id="map" title="Live satellite map" icon="map" i={1} className="map-card" aside={<span className="pill">{layer.label}</span>}>
+          <Card id="map" title="Satellite imagery" icon="map" i={1} className="map-card" aside={<span className="pill">{layer.label}</span>}>
             <div className="map-wrap">
               <LiveMap layer={layer} variant={variant} under={under} time={time} opacity={opacity} showCoast={showCoast} showLabels={showLabels} showStorms={showStorms}
                 showTrajectory={showTrajectory && (!history || !!demoName)} pastTrack={pastTrack} forecast={fc.s === "ok" ? fc.f : null} actualTrack={actualTrack}
@@ -307,10 +309,10 @@ export function App() {
               </details>
               {showTrajectory && (!history || !!demoName) && fc.s === "ok" && (
                 <ul className="tj-legend" aria-label="Track legend">
-                  <li><i className="observed" />Observed track</li>
-                  <li><i className="forecast" />Model forecast</li>
-                  {actualTrack.length > 1 && <li><i className="actual" />What actually happened</li>}
-                  <li><i className="cone" />Cone of uncertainty</li>
+                  <li><i className="observed" />{demoName ? "Historical best track" : "GDACS reported track"}</li>
+                  <li><i className="forecast" />{fc.f.source === "trained-sequence-model" ? "Experimental model" : "Motion extrapolation"}</li>
+                  {actualTrack.length > 1 && <li><i className="actual" />Later best-track fixes</li>}
+                  <li><i className="cone" />Uncalibrated error radius</li>
                 </ul>
               )}
               {(blank || (wanted.kind === "nrt" && nrt === null)) && (
@@ -325,27 +327,28 @@ export function App() {
                   <div className="s-head"><b>{recordLabel}: {sel.name}</b><span className="alert" style={{ background: ALERT_COLOR[sel.alert] ?? "var(--mute)" }}>{ALERT_TEXT[sel.alert] ?? sel.alert}</span></div>
                   <dl>
                     <dt>Location</dt><dd>{sel.nio ? "Bay of Bengal / Arabian Sea" : "Outside the North Indian Ocean"}</dd>
-                    <dt>Wind</dt><dd>{sel.windKt ? `${sel.windKt} kt (${kmh(sel.windKt)} km/h)` : "not reported"}</dd>
+                    <dt>Wind</dt><dd>{sel.windKt != null ? `${sel.windKt} kt (${kmh(sel.windSource?.kt ?? sel.windKt)} km/h)` : "not reported"}</dd>
                     <dt>Position</dt><dd>{Math.abs(sel.lat).toFixed(1)}°{sel.lat >= 0 ? "N" : "S"} {Math.abs(sel.lon).toFixed(1)}°{sel.lon >= 0 ? "E" : "W"}</dd>
-                    <dt>Started</dt><dd>{when(sel.from)}</dd>
-                    <dt>Updated</dt><dd>{when(sel.updated)}</dd>
+                    <dt>Event start</dt><dd>{when(sel.from)}</dd>
+                    <dt>Record modified</dt><dd>{when(sel.updated)}</dd>
                   </dl>
                   <div className="s-act"><button onClick={() => fly([sel.lat, sel.lon], 6)}>Fly to storm</button>{sel.url && <a href={sel.url} target="_blank" rel="noreferrer">GDACS report</a>}</div>
                 </div>
               )}
             </div>
-            <p className="note">{layer.note} Dimmer areas are filled in from the previous day's true colour. Click the map once to zoom with the scroll wheel.</p>
+            <p className="note">NASA GIBS {variant.layer}. Requested {time}. Acquisition time unknown. Visual context only. {layer.note} Dimmer areas are filled in from the previous day's true colour. Click the map once to zoom with the scroll wheel.</p>
           </Card>
 
           <div className="rail">
             <Card id="alerts" title="Storm alerts" icon="bell" i={2} aside={<span className="pill">{feed?.currentCount != null ? feed.currentCount + " active" : "Current count unknown"}</span>}>
               <p role="status">{status}</p>
+              {feed?.lastKnown && <p className="note">Provider-reported GDACS events. Observation time unknown. Retrieved {feed.lastSuccess}. Alert colours indicate humanitarian impact. Wind averaging period unknown. Retrieval age measures feed access only.</p>}
               <ul className="alerts">
                 {[...nioList, ...elsewhere].map((c) => (
                   <li key={c.id}>
                     <button onClick={() => pick(c)} aria-pressed={sel?.id === c.id}>
                       <i style={{ background: ALERT_COLOR[c.alert] ?? "var(--mute)" }} />
-                      <span><b>{recordLabel}: {c.name}</b><small>{ALERT_TEXT[c.alert] ?? c.alert}{c.windKt ? `, ${c.windKt} kt` : ""}{c.nio ? ", near India" : ""}</small></span>
+                      <span><b>{recordLabel}: {c.name}</b><small>{ALERT_TEXT[c.alert] ?? c.alert}{c.windKt != null ? `, ${c.windKt} kt` : ""}{c.nio ? ", near India" : ""}</small></span>
                     </button>
                   </li>
                 ))}
@@ -369,20 +372,21 @@ export function App() {
                       {w.tendency3h <= -3 && " A fall this fast can mean a storm or front is approaching. Check official bulletins."}
                     </p>
                   )}
-                  <p className="note">Weather data by <a href="https://open-meteo.com/" target="_blank" rel="noreferrer">Open-Meteo.com</a>, model values at {city}, updated {w.time.replace("T", " ")} UTC.</p>
+                  <p className="note">Weather data by <a href="https://open-meteo.com/" target="_blank" rel="noreferrer">Open-Meteo.com</a>, model values at {city}, valid {w.time}. Surface pressure at the city. Retrieved {w.provenance.retrievedAt ?? "unknown"}.</p>
                 </>
               )}
             </Card>
           </div>
 
           <div className="bottom">
-            <Card id="trajectory" title="Trajectory and multi-metric forecast" icon="storm" i={7} className="tj-card"
-              aside={fc.s === "ok" ? <span className="pill">{fc.f.source === "trained-sequence-model" ? "Trained model" : "Extrapolation"}</span> : undefined}>
+            <Card id="trajectory" title="Experimental trajectory" icon="storm" i={7} className="tj-card"
+              aside={fc.s === "ok" ? <span className="pill">{fc.f.source === "trained-sequence-model" ? "Experimental sequence model" : "Extrapolation"}</span> : undefined}>
+              <p className="note">Historical replay uses NOAA IBTrACS best tracks. Experimental results provide no official advisory.</p>
               {demoSet && (
                 <div className="tj-demo">
                   <div className="tj-demo-row" role="group" aria-label="Forecast subject">
                     <button className={demoName ? "" : "on"} onClick={() => { setDemoName(null); setDemoStart(null); setScore(null); }}>
-                      Live storm
+                      Reported storm
                     </button>
                     {demoSet.storms.map((storm) => (
                       <button key={storm.name} className={demoName === storm.name ? "on" : ""}
@@ -396,17 +400,17 @@ export function App() {
                   </div>
                   {demoStorm && demoIndex !== null && (
                     <label className="tj-demo-when">
-                      Forecast issued
+                      Historical replay start
                       <select value={demoIndex} onChange={(e) => setDemoStart(+e.target.value)}>
                         {demoStorm.fixes.map((f, i) => i >= demoStorm.usable_start_range[0] && i <= demoStorm.usable_start_range[1] ? (
-                          <option key={f.time} value={i}>{f.time.slice(0, 16).replace("T", " ")} UTC · {Math.round(f.wind_kt ?? 0)} kt</option>
+                          <option key={f.time} value={i}>{f.time.slice(0, 16).replace("T", " ")} UTC · {f.wind_kt == null ? "Wind unknown" : Math.round(f.wind_kt) + " kt"}</option>
                         ) : null)}
                       </select>
                     </label>
                   )}
                   {demoStorm && (
                     <p className="note">
-                      Historical storm from {demoSet.source}. The forecast below runs on the four fixes up to the
+                      Historical best track from {demoSet.source} ({demoStorm.id}). The forecast below runs on the four fixes up to the
                       time chosen; the amber line is what the storm actually did next, so the error is visible
                       rather than claimed.
                     </p>
@@ -425,9 +429,7 @@ export function App() {
                   </p>
                   {isOutsideHomeBasin(fc.f.region) && (
                     <p className="warn">
-                      This storm is outside the North Indian Ocean. The forecaster was trained on Bay of
-                      Bengal and Arabian Sea storms, and the cone below is its error measured there, so
-                      both the track and its uncertainty are unvalidated here.
+                      Outside the North Indian Ocean. Track and error radius are unvalidated here.
                     </p>
                   )}
                   <p className={`tj-landfall${fc.f.landfall_estimate.projected ? " on" : ""}`}>
@@ -439,14 +441,14 @@ export function App() {
                     <div><dt>Pressure to +48 h</dt><dd>{fc.f.summary.pressure_change_hpa > 0 ? "+" : ""}{Math.round(fc.f.summary.pressure_change_hpa)} hPa<small>{describePressureChange(fc.f.summary.pressure_change_hpa)}</small></dd></div>
                     <div><dt>Track length</dt><dd>{Math.round(fc.f.summary.forecast_track_km)} km<small>over 48 hours</small></dd></div>
                   </dl>
-                  <p className="tj-class">{fc.f.summary.intensity_class}</p>
+                  <p className="tj-class">Research classification (IMD-style thresholds) · {fc.f.summary.intensity_class}</p>
                   <table className="tj-table">
-                    <caption>Waypoints, with the cone radius from the model&rsquo;s measured error at each lead</caption>
+                    <caption>Experimental waypoints with uncalibrated error radii</caption>
                     <thead><tr><th scope="col">Lead</th><th scope="col">Position</th><th scope="col">Wind</th><th scope="col">Pressure</th><th scope="col">Cone</th></tr></thead>
                     <tbody>
                       {fc.f.waypoints.filter((w) => WAYPOINT_HIGHLIGHTS.includes(w.forecast_hour)).map((w) => (
                         <tr key={w.forecast_hour}>
-                          <th scope="row">+{w.forecast_hour} h</th>
+                          <th scope="row">+{w.forecast_hour} h<small>{w.validAt ?? "Valid time unknown"}</small></th>
                           <td>{formatPosition(w.lat, w.lon)}</td>
                           <td>{Math.round(w.wind_kt)} kt</td>
                           <td>{Math.round(w.pressure_hpa)} hPa</td>
@@ -457,12 +459,12 @@ export function App() {
                   </table>
                   {score && demoStorm && (
                     <div className="tj-score">
-                      <h4>Forecast against what happened</h4>
+                      <h4>Experimental replay against historical best track</h4>
                       <p className={`tj-provenance ${demoStorm.provenance}`}>
                         {describeProvenance(demoStorm.provenance)}
                       </p>
                       <table className="tj-table">
-                        <thead><tr><th scope="col">Lead</th><th scope="col">Forecast</th><th scope="col">Actual</th><th scope="col">Miss</th></tr></thead>
+                        <thead><tr><th scope="col">Lead</th><th scope="col">Forecast</th><th scope="col">Best track</th><th scope="col">Miss</th></tr></thead>
                         <tbody>
                           {score.leads.map((lead, i) => {
                             const km = score.errorKm[i];
@@ -482,14 +484,14 @@ export function App() {
                       <p className="tj-score-sum">
                         Mean track error {Math.round(score.meanErrorKm ?? 0)} km over the scored leads.
                         {demoStorm.landfall_index !== null && demoIndex !== null && (
-                          <> Actual landfall was +{(demoStorm.landfall_index - demoIndex) * (demoSet?.step_hours ?? 6)} h
+                          <> First historical zero-distance fix was +{(demoStorm.landfall_index - demoIndex) * (demoSet?.step_hours ?? 6)} h
                           at {formatPosition(demoStorm.fixes[demoStorm.landfall_index].lat, demoStorm.fixes[demoStorm.landfall_index].lon)}.</>
                         )}
                       </p>
                     </div>
                   )}
                   <p className="note">
-                    {fc.f.model}. Started from {fc.f.observations_used} observed {fc.f.observations_used === 1 ? "fix" : "fixes"}.
+                    Generated {fc.f.forecast_generated_at}. Reference time {fc.f.provenance?.referenceTime ?? "unknown"}. {fc.f.provenance?.radiusMethod ?? "Radius source unknown"}. Coast proximity alone cannot establish exposure. {fc.f.model}. Started from {fc.f.observations_used} input {fc.f.observations_used === 1 ? "fix" : "fixes"}.
                     {fc.f.inputs_imputed.length > 0 && ` Derived rather than observed: ${fc.f.inputs_imputed.join(", ")}.`}
                     {" "}{fc.f.disclaimer}
                   </p>
@@ -511,10 +513,10 @@ export function App() {
 
             <Card title="Live indicators" icon="dash" i={5}>
               <div className="gauges">
-                <Gauge value={strongest?.windKt ?? null} max={180} text={strongest?.windKt ? String(strongest.windKt) : "–"} label={recordLabel + " strongest wind"} caption="knots, scale to 180" color="var(--blue)" />
+                <Gauge value={strongest?.windKt ?? null} max={180} text={strongest?.windKt != null ? String(strongest.windKt) : "–"} label={recordLabel + " strongest wind"} caption="knots, scale to 180" color="var(--blue)" />
                 <Gauge value={feed?.lastKnown ? nioList.length : null} max={5} text={feed?.lastKnown ? String(nioList.length) : "—"} label="Near India" caption={recordLabel + " events"} color="var(--orange)" />
                 <Gauge value={feed?.lastKnown?.reportedCount ?? null} max={10} text={feed?.lastKnown ? String(all.length) : "—"} label="Worldwide" caption={recordLabel + " events"} color="var(--teal)" />
-                <Gauge value={isNrt ? delayMin : step} max={isNrt ? 360 : 7} text={isNrt ? `${delayMin}m` : `${step}d`} label="Image age" caption={isNrt ? "behind real time" : "days back"} color="var(--violet)" />
+                <Gauge value={isNrt ? delayMin : step} max={isNrt ? 360 : 7} text={isNrt ? `${delayMin}m` : `${step}d`} label="Request offset" caption={isNrt ? "before current slot" : "days back"} color="var(--violet)" />
               </div>
             </Card>
 
@@ -522,7 +524,7 @@ export function App() {
               {all.length === 0 ? <p className="muted">{status}</p> : (
                 <ul className="bars">
                   {[...all].sort((a, b) => (b.windKt ?? 0) - (a.windKt ?? 0)).map((c) => (
-                    <li key={c.id}><span>{c.name}</span><div><i style={{ width: `${Math.min(100, ((c.windKt ?? 0) / 180) * 100)}%`, background: ALERT_COLOR[c.alert] ?? "var(--mute)" }} /></div><b>{c.windKt ? `${c.windKt} kt` : "n/a"}</b></li>
+                    <li key={c.id}><span>{c.name}</span><div><i style={{ width: `${Math.min(100, ((c.windKt ?? 0) / 180) * 100)}%`, background: ALERT_COLOR[c.alert] ?? "var(--mute)" }} /></div><b>{c.windKt != null ? `${c.windKt} kt` : "n/a"}</b></li>
                   ))}
                 </ul>
               )}
@@ -532,7 +534,7 @@ export function App() {
 
         <section id="research" className="about">
           <Reveal><h2>The research</h2>
-            <p>CycloneSense joins NOAA IBTrACS storm records with NASA MODIS satellite chips and keeps all observations from each storm in one split. Model A estimates wind speed from infrared imagery. This research estimate is not an official intensity advisory.</p></Reveal>
+            <p>CycloneSense joins NOAA IBTrACS storm records with NASA MODIS satellite chips and keeps all observations from each storm in one split. Model A is an experimental infrared wind estimator. Archived errors describe past evaluations only. This research estimate is not an official intensity advisory.</p></Reveal>
           <Reveal delay={80}><WindEstimator /></Reveal>
           <Reveal delay={120}><h2 id="safety">Official warnings come first</h2>
             <p>CycloneSense is a research project, not a warning system. For warnings and evacuation advice, follow the India Meteorological Department and your state disaster authority.</p>

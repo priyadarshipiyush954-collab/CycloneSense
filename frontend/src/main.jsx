@@ -350,7 +350,7 @@ function App() {
                   }}
                   disabled={loading}
                 >
-                  <option value="">LOAD SAMPLE</option>
+                  <option value="">LOAD ILLUSTRATIVE SAMPLE</option>
                   {SAMPLE_STORMS.map((s) => (
                     <option key={s.id} value={s.id}>
                       {s.name} ({s.date})
@@ -425,7 +425,7 @@ function App() {
                       <div className="card-header">
                         <span>MORPHOLOGY</span>
                         <span className="confidence-badge" style={{ color: patternMeta.color }}>
-                          {(classification.confidence * 100).toFixed(1)}%
+                          Score {classification.confidence.toFixed(2)} (uncalibrated)
                         </span>
                       </div>
                       <div className="pattern-display">
@@ -472,7 +472,7 @@ function App() {
                           <span className="metric-value">{detection.area} px²</span>
                         </div>
                         <div className="metric">
-                          <span className="metric-label">CONFIDENCE</span>
+                          <span className="metric-label">UNCALIBRATED SCORE</span>
                           <span className="metric-value">{(detection.confidence * 100).toFixed(1)}%</span>
                         </div>
                       </div>
@@ -519,7 +519,7 @@ function App() {
                     if (e.target.value) loadTrack(e.target.value);
                   }}
                 >
-                  <option value="">LOAD HISTORICAL TRACK</option>
+                  <option value="">LOAD SYNTHETIC TRACK</option>
                   {Object.keys(SAMPLE_TRACKS).map((name) => (
                     <option key={name} value={name}>
                       {name}
@@ -584,7 +584,7 @@ function App() {
                 ) : (
                   <>
                     <TrendingUp size={16} />
-                    <span>RUN LSTM FORECAST</span>
+                    <span>RUN EXPERIMENTAL FORECAST</span>
                   </>
                 )}
               </button>
@@ -635,7 +635,7 @@ function App() {
                         </span>
                       </div>
                       <div className="metric">
-                        <span className="metric-label">CONFIDENCE</span>
+                        <span className="metric-label">UNCALIBRATED SCORE</span>
                         <span className="metric-value">{(forecast.confidence * 100).toFixed(0)}%</span>
                       </div>
                     </div>
@@ -645,8 +645,8 @@ function App() {
                   <div className="info-note">
                     <AlertCircle size={14} />
                     <div>
-                      <strong>SINGLE-STEP FORECAST</strong>
-                      <p>6-hour prediction only. Multi-step trajectory rollout not implemented.</p>
+                      <strong>EXPERIMENTAL OUTPUT</strong>
+                      <p>Legacy example. Source and validity are unverified.</p>
                     </div>
                   </div>
                 </>
@@ -672,7 +672,7 @@ function App() {
         <div className="footer-center">
           Research prototype • Not an official meteorological warning system
         </div>
-        <div className="footer-right">NASA MODIS • NOAA IBTrACS • PyTorch CNN+LSTM</div>
+        <div className="footer-right">Legacy research interface • Example inputs are illustrative</div>
       </footer>
     </div>
   );

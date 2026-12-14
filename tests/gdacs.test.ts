@@ -9,7 +9,7 @@ const tc = (over: any, geometry: any) => ({
   type: "Feature",
   geometry,
   properties: { eventtype: "TC", iscurrent: "true", eventid: 1, eventname: "TESTONE", alertlevel: "Orange",
-    severitydata: { severity: 120 }, Class: "Point_Centroid", ...over },
+    severitydata: { severity: 120, severityunit: "km/h" }, Class: "Point_Centroid", ...over },
 });
 
 test("keeps current NIO cyclone centroid and converts km/h to knots", () => {
@@ -32,7 +32,7 @@ test("flags other basins as not NIO, and ignores past events, other hazards, and
 
 test("keeps other basins but marks them nio=false, NIO storms sort first", () => {
   const out = parseActiveCyclones({
-    features: [tc({ eventid: 2, eventname: "ATL", severitydata: { severity: 300 } }, pt(-60, 20)), tc({ eventid: 3, eventname: "BOB" }, pt(88, 17))],
+    features: [tc({ eventid: 2, eventname: "ATL", severitydata: { severity: 300, severityunit: "km/h" } }, pt(-60, 20)), tc({ eventid: 3, eventname: "BOB" }, pt(88, 17))],
   });
   assert.deepEqual(out.map((c) => [c.name, c.nio]), [["BOB", true], ["ATL", false]]);
 });
@@ -46,7 +46,7 @@ test("missing wind becomes null, strongest storm sorts first", () => {
   const out = parseActiveCyclones({
     features: [
       tc({ eventid: 7, eventname: "WEAK", severitydata: {} }, pt(70, 15)),
-      tc({ eventid: 8, eventname: "STRONG", severitydata: { severity: 200 } }, pt(85, 14)),
+      tc({ eventid: 8, eventname: "STRONG", severitydata: { severity: 200, severityunit: "km/h" } }, pt(85, 14)),
     ],
   });
   assert.deepEqual(out.map((c) => [c.name, c.windKt]), [["STRONG", 108], ["WEAK", null]]);
@@ -155,7 +155,7 @@ test("ignores a point label that is not a parseable date", () => {
   const track = parseCycloneTrack(fixture);
   assert.equal(track.points.length, 5);
   assert.equal(track.points[2].time, null);
-  assert.equal(track.points[2].observed, true); // between two observed fixes, so not a forecast point
+  assert.equal(track.points[2].observed, null);
 });
 
 // --- regressions from the final review ---
@@ -173,21 +173,15 @@ test("a todate carrying an offset is parsed rather than discarded", () => {
   assert.deepEqual(track.forecast.map((p) => p.lat), [16]);
 });
 
-test("without todate it falls back to datemodified instead of calling everything observed", () => {
-  const fixture = geometryFixture({ todate: undefined, datemodified: "2026-10-23T03:00:00" });
-  const track = parseCycloneTrack(fixture);
-  assert.equal(track.asOfSource, "datemodified");
-  assert.deepEqual(track.forecast.map((p) => p.lat), [16]);
-});
-
-test("with no usable date at all, points in the future are not called observations", () => {
-  const track = parseCycloneTrack(geometryFixture({ todate: undefined, datemodified: undefined }));
-  assert.equal(track.asOfSource, "now");
-  // The fixture's labels are all in October 2026; the test clock decides the split, but
-  // the one thing that must not happen is every point being declared observed.
-  assert.equal(track.points.length, 5);
-  assert.equal(track.observed.length + track.forecast.length, 5);
-});
+for (const modified of [undefined, "2026-10-23T03:00:00"]) {
+  test("missing cutoff preserves unclassified geometry with modification " + modified, () => {
+    const track = parseCycloneTrack(geometryFixture({ todate: undefined, datemodified: modified }));
+    assert.equal(track.asOfSource, "none");
+    assert.equal(track.asOf, null);
+    assert.equal(track.points.length, 5);
+    assert.equal(track.observed.length + track.forecast.length, 0);
+  });
+}
 
 test("timestamps are joined to positions by their parsed index, not by array position", () => {
   const fixture = geometryFixture();
@@ -201,7 +195,7 @@ test("timestamps are joined to positions by their parsed index, not by array pos
   assert.equal(track.points[1].time, null);
   assert.equal(track.points[2].time, "2026-10-22T15:00:00.000Z"); // its own label, not point 0's
   assert.equal(track.points[3].time, "2026-10-23T03:00:00.000Z");
-  assert.deepEqual(track.observed.map((p) => p.lat), [12, 13, 14, 15]);
+  assert.deepEqual(track.observed.map((p) => p.lat), [14, 15]);
 });
 
 test("a gap between line segments keeps every track point", () => {

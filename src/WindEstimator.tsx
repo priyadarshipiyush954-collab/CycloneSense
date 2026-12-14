@@ -10,6 +10,7 @@ type MultiMetric = {
 };
 
 type WindResult = {
+  provenance?: { generatedAt?: string };
   status: string;
   model: string;
   unit: string;
@@ -78,6 +79,8 @@ export function WindEstimator() {
         const detail = typeof payload.detail === "string" ? payload.detail : "The wind service could not process this image.";
         throw new Error(detail);
       }
+      if (![payload.raw_prediction_kt, payload.application_prediction_kt, payload.normalized_model_output].every(Number.isFinite)
+        || payload.application_prediction_kt < 0 || payload.unit !== "kt") throw new Error("Wind estimate unavailable.");
       setResult(payload as WindResult);
     } catch (cause) {
       setError(cause instanceof DOMException && cause.name === "TimeoutError"
@@ -95,9 +98,9 @@ export function WindEstimator() {
       <div className="wind-intro">
         <div>
           <h3>Estimate wind from an image</h3>
-          <p>Upload one storm-centred infrared image. Model A returns a research estimate in knots.</p>
+          <p>Upload one storm-centred infrared image. Availability depends on the configured research service. Acquisition time unknown.</p>
         </div>
-        <span className="wind-model">Model A · ResNet-18</span>
+        <span className="wind-model">Experimental image regression</span>
       </div>
       <form className="wind-form" onSubmit={submit}>
         <label className="wind-file" htmlFor="wind-image">
@@ -142,18 +145,18 @@ export function WindEstimator() {
         {result && (
           <div className="wind-result">
             <div className="wind-display">
-              <span>Application estimate</span>
+              <span>Experimental wind estimate</span>
               <strong>{result.application_prediction_kt.toFixed(1)} <small>kt</small></strong>
-              <b>{result.category}</b>
+              <b>Research TD–C5 bin · {result.category}</b>
             </div>
             <dl>
               <div><dt>Raw model output</dt><dd>{result.raw_prediction_kt.toFixed(2)} kt</dd></div>
               <div><dt>Model scale</dt><dd>{result.normalized_model_output.toFixed(4)} × 100 kt</dd></div>
             </dl>
-            <p>{result.disclaimer}</p>
+            <p>Generated {result.provenance?.generatedAt ?? "unknown"}. {result.disclaimer}</p>
             {result.multi_metric && (
               <div className="wind-multi">
-                <h4>Compared with the pressure you entered</h4>
+                <h4>Heuristic estimate from user-entered pressure</h4>
                 <dl>
                   <div><dt>From {Math.round(result.multi_metric.observed_pressure_hpa)} hPa</dt><dd>{result.multi_metric.pressure_derived_wind_kt.toFixed(1)} kt</dd></div>
                   <div><dt>From the image</dt><dd>{result.raw_prediction_kt.toFixed(1)} kt</dd></div>

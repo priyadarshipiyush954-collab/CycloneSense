@@ -1,8 +1,19 @@
 """Data schemas and Pydantic V2 models for CycloneSense AI."""
 
 from __future__ import annotations
-from typing import List, Dict, Optional, Any
-from pydantic import BaseModel, Field
+from typing import List, Dict, Optional, Any, Literal
+from pydantic import BaseModel, Field, ConfigDict
+from app.provenance import SourceClass
+
+
+class ScientificSource(BaseModel):
+    model_config = ConfigDict(extra="allow")
+    sourceClass: SourceClass
+    provider: str
+    product: str
+    method: str
+    generatedAt: str
+    limitations: list[str]
 
 
 class Observation(BaseModel):
@@ -11,6 +22,7 @@ class Observation(BaseModel):
     lon: float = Field(..., ge=-180.0, le=180.0, description="Longitude in decimal degrees")
     wind_kts: float = Field(..., ge=0.0, le=300.0, description="1-minute sustained maximum wind in knots")
     pressure_hpa: float = Field(..., ge=800.0, le=1050.0, description="Estimated minimum central atmospheric pressure in hPa")
+    inputSource: Literal["gdacs", "ibtracs", "unknown"] = "unknown"
     timestamp: Optional[str] = Field(None, description="ISO-8601 observation timestamp")
 
 
@@ -22,6 +34,8 @@ class ForecastRequest(BaseModel):
 
 class TrajectoryPoint(BaseModel):
     """Prognostic storm waypoint projected by the recurrent temporal model."""
+    validAt: str | None = None
+    sourceClass: SourceClass
     tau_hours: int = Field(..., description="Prognostic lead time (+12h, +24h, +36h, +48h, +72h)")
     pred_lat: float = Field(..., description="Predicted latitude")
     pred_lon: float = Field(..., description="Predicted longitude")
@@ -30,8 +44,7 @@ class TrajectoryPoint(BaseModel):
     cone_radius_km: float = Field(
         ...,
         description=(
-            "Cone radius in km: the forecaster's measured validation track RMSE at this lead, "
-            "which is about one standard deviation, not a 90% containment radius"
+            "Uncalibrated lead error scale in km. The 72-hour extension is heuristic."
         ),
     )
     is_landfall: bool = Field(False, description="True if cyclone center crosses coastline at this tau")
@@ -53,11 +66,12 @@ class CoastalIntercept(BaseModel):
 
 class ForecastResponse(BaseModel):
     """Prognostic 72-hour forecast response output."""
+    provenance: ScientificSource
     status: str = "success"
     cyclone_id: str
     prognostic_trajectory: List[TrajectoryPoint]
     intensity_class: str
-    confidence_index: float
+    confidence_index: float = Field(description="Heuristic error index without probability calibration")
     rapid_intensification_detected: bool
     landfall_intercept: Optional[CoastalIntercept] = None
 
@@ -72,6 +86,7 @@ class TrajectoryObservation(BaseModel):
     lon: float = Field(..., ge=-180.0, le=180.0, description="Longitude in decimal degrees")
     wind_kt: Optional[float] = Field(None, ge=0.0, le=300.0, description="Sustained maximum wind in knots")
     pressure_hpa: Optional[float] = Field(None, ge=800.0, le=1050.0, description="Minimum central pressure in hPa")
+    inputSource: Literal["gdacs", "ibtracs", "unknown"] = "unknown"
     timestamp: Optional[str] = Field(None, description="ISO-8601 observation timestamp")
 
 
@@ -85,13 +100,14 @@ class TrajectoryRequest(BaseModel):
 
 class TrajectoryWaypoint(BaseModel):
     """One forecast waypoint with its cone radius."""
+    validAt: str | None = None
     forecast_hour: int = Field(..., description="Lead time in hours (+6 .. +48)")
     lat: float
     lon: float
     wind_kt: float = Field(..., description="Predicted sustained wind in knots")
     pressure_hpa: float = Field(..., description="Predicted central pressure in hPa")
     uncertainty_radius_km: float = Field(
-        ..., description="Cone radius from the checkpoint's measured validation RMSE at this lead"
+        ..., description="Uncalibrated error scale from checkpoint or baseline"
     )
     dist2land_km: Optional[float] = Field(
         None, description="Distance to the nearest coastline, or null where the shipped coastline has no coverage"
@@ -138,6 +154,7 @@ class TrajectoryValidation(BaseModel):
 
 class TrajectoryResponse(BaseModel):
     """Multi-metric trajectory forecast for a North Indian Ocean cyclone."""
+    provenance: ScientificSource
     status: str = "success"
     cyclone_id: str
     region: str
@@ -168,14 +185,15 @@ class PatternRequest(BaseModel):
 
 
 class PatternResponse(BaseModel):
-    """Dvorak morphological classification output with Grad-CAM heatmap grid."""
+    """Heuristic scores and pixel contrast. Legacy names retained."""
+    provenance: ScientificSource
     status: str = "success"
     pattern_predicted: str
     dvorak_taxonomy: str
-    confidence: float
-    probabilities: Dict[str, float]
-    min_brightness_temp_kelvin: float
-    estimated_central_pressure_hpa: float
+    confidence: float = Field(description="Legacy normalized heuristic score, uncalibrated")
+    probabilities: Dict[str, float] = Field(description="Legacy normalized rule weights")
+    min_brightness_temp_kelvin: float | None
+    estimated_central_pressure_hpa: float | None
     grad_cam_saliency_hash: str
     explanation: str
     grad_cam_grid: List[List[float]]
@@ -188,16 +206,18 @@ class WindMultiMetric(BaseModel):
     Model A reads pixels only. This block sits beside its output so the two estimates can
     be compared; it never changes the image estimate.
     """
+    provenance: ScientificSource
     observed_pressure_hpa: float = Field(..., description="Central pressure supplied by the user")
     pressure_derived_wind_kt: float = Field(..., description="Wind implied by that pressure (Atkinson-Holliday)")
     image_derived_pressure_hpa: float = Field(..., description="Pressure implied by the image wind estimate")
     image_minus_pressure_kt: float = Field(..., description="Image estimate minus pressure-derived estimate")
     agreement: str = Field(..., description="'close' within 10 kt, 'moderate' within 25 kt, else 'poor'")
-    relation: str = "Atkinson-Holliday (1977) wind-pressure relationship for the North Indian Ocean"
+    relation: str = "Atkinson-Holliday wind-pressure heuristic"
 
 
 class WindPredictionResponse(BaseModel):
     """Wind estimate response with raw science output and a separate display safeguard."""
+    provenance: ScientificSource
     status: str = "success"
     model: str
     checkpoint: str
