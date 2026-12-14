@@ -5,7 +5,7 @@ Audited revision: `987261d1860856e13392bf919a5f78375e1a00b1` (local `main`). Rep
 All commands below ran during the read-only audit from the repository root:
 
 ```text
-C:\Users\piyus_4jvzbh\Documents\Codex\2026-11-11\plugin-marketplace-add-egonex-ai-understand\work\CycloneSense
+<local checkout>/CycloneSense
 ```
 
 The checkout contained 21 tracked files under `tests/`. Python sources cover fixtures, API contracts, dataset preparation, training, wind postprocessing, trajectory inference and Vercel handling. TypeScript tests cover GDACS, weather, proxies, trajectory and hindcast behavior. Test sources and npm scripts were inspected first. Training and serialized-checkpoint workflows were outside the permitted execution scope.
@@ -23,7 +23,7 @@ The checkout contained 21 tracked files under `tests/`. Python sources cover fix
 | `npm.cmd run lint` | 0 | **No substantive check.** Output said “Lint check passed”; package script only invokes echo. |
 | `git status --short --untracked-files=all` | 0 | Empty at the end of discovery, before creation of these approved documents. |
 
-Node dependencies were absent locally. Python was the host's CPython 3.14 installation. No missing package was installed. The five passing assertions establish limited behavior; one explicitly expects synthetic output. Neither scientific accuracy nor a live deployment can be inferred from them. Package scripts are in `package.json`; test assertions in `tests/test_api.py`; CI steps in `.github/workflows/ci.yml`.
+Node dependencies were absent locally. Python was the host's CPython 3.14 installation. No missing package was installed. The five passing tests establish limited behavior; one explicitly expects synthetic output. Neither scientific accuracy nor a live deployment can be inferred from them. Package scripts are in `package.json`; test assertions in `tests/test_api.py`; CI steps in `.github/workflows/ci.yml`.
 
 ## Other verification limits
 
