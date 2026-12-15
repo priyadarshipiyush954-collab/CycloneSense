@@ -235,6 +235,16 @@ export async function fetchTrajectory(
   const expected = payload.source === "trained-sequence-model" ? "experimental_prediction"
     : payload.source === "physics-extrapolation" ? "heuristic_estimate" : null;
   if (!expected || (payload.provenance && payload.provenance.sourceClass !== expected)
+    || typeof payload.region !== "string" || !Array.isArray(payload.inputs_imputed)
+    || !Number.isInteger(payload.observations_used) || payload.observations_used < 1
+    || ![payload.current_metrics?.lat, payload.current_metrics?.lon, payload.summary?.peak_wind_kt,
+      payload.summary?.min_pressure_hpa, payload.summary?.pressure_change_hpa, payload.summary?.forecast_track_km].every(Number.isFinite)
+    || Math.abs(payload.current_metrics.lat) > 90 || Math.abs(payload.current_metrics.lon) > 180
+    || payload.summary.peak_wind_kt < 0 || payload.summary.min_pressure_hpa <= 0 || payload.summary.forecast_track_km < 0
+    || typeof payload.landfall_estimate?.projected !== "boolean"
+    || (payload.landfall_estimate.projected && (![payload.landfall_estimate.lat, payload.landfall_estimate.lon].every(Number.isFinite)
+      || Math.abs(payload.landfall_estimate.lat) > 90 || Math.abs(payload.landfall_estimate.lon) > 180
+      || (payload.landfall_estimate.eta_hours != null && !Number.isFinite(payload.landfall_estimate.eta_hours))))
     || !Array.isArray(payload.waypoints) || !payload.waypoints.length
     || payload.waypoints.some((point: Waypoint) => ![point.forecast_hour, point.lat, point.lon, point.wind_kt,
       point.pressure_hpa, point.uncertainty_radius_km].every(Number.isFinite) || Math.abs(point.lat) > 90
