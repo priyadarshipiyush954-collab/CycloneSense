@@ -362,3 +362,7 @@ body { font-variant-numeric:tabular-nums; }
   .side nav { display:none; }
   .mobile-pages { display:block; background:white; color:var(--ink); border-radius:4px; padding:.5rem; max-width:100%; }
 }
+
+.records { min-width:0; }
+.tools button[aria-pressed=true] { background:var(--blue-soft); color:var(--blue); }
+.tools button:disabled { cursor:default; opacity:.65; }

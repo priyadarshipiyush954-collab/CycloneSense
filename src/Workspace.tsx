@@ -1,3 +1,4 @@
+import { enterprise } from "./enterprise";
 import { useEffect, useState } from "react";
 import type { ActiveCycloneResult } from "../shared/cycloneFeed";
 
@@ -23,6 +24,10 @@ const models = [
 ];
 
 export function useServices() {
+  const [backend,setBackend] = useState<Info[]>([]);
+  useEffect(()=>{
+    void Promise.all(["/health","/ready"].map(path=>enterprise(path).then(object).catch(()=>({})))).then(setBackend);
+  },[]);
   const [data, setData] = useState<Info[]>([]);
   useEffect(() => {
     const ctl = new AbortController();
@@ -41,6 +46,8 @@ export function useServices() {
   const capabilities = Array.isArray(api.capabilities) ? api.capabilities.map(object) : [];
   const release = object(api.release);
   return {
+    enterprise:backend[0]?.alive === true ? "Responding" : "Unknown",
+    database:backend[1]?.database === true ? "Ready" : "Not verified",
     build:sha(build.commitSha), server:sha(object(health.release).commitSha), research:sha(release.commitSha),
     live:health.status === "ok" && health.service === "cyclonesense" ? "Responding" : "Unknown",
     ready:ready.ready === true ? "Ready" : ready.ready === false ? "Not ready" : "Unknown",
@@ -61,6 +68,7 @@ export function useServices() {
 
 export function ServicePanel({services, feed, replay}: {services:ReturnType<typeof useServices>;feed:ActiveCycloneResult|null;replay:boolean}) {
   const rows = [
+    ["Enterprise API",services.enterprise],["Database readiness",services.database],
     ["Monitoring liveness",services.live],["Monitoring readiness",services.ready],["Research API",services.api],
     ["GDACS feed",feed?.state ?? "Unknown"],["Last successful retrieval",feed?.lastSuccess ?? "Unknown"],
     ["Historical replay",replay ? "Archive loaded" : "Not loaded"],["Official advisories","No integration"],
