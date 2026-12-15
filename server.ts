@@ -53,4 +53,4 @@ async function startServer() {
   process.once("SIGTERM", () => server.close());
 }
 
-startServer();
+startServer().catch(() => { console.error("Server startup failed"); process.exitCode = 1; });

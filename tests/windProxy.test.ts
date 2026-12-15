@@ -67,18 +67,21 @@ test("Vercel capabilities and wind failure agree", async () => {
   const { default: capabilities } = await import("../api/capabilities");
   const { default: wind } = await import("../api/predict/wind");
   let status = 200;
-  let payload: any;
+  const replies: unknown[] = [];
   const response = {
     setHeader() {},
     status(code: number) { status = code; return this; },
-    json(body: unknown) { payload = body; },
+    json(body: unknown) { replies.push(body); },
   };
   capabilities({}, response);
-  const item = payload.capabilities.find((entry: { id: string }) => entry.id === "image_wind_regression");
+  const result = replies[0] as { capabilities: {id: string; available: boolean; state: string; reasonCode: string}[] };
+  const item = result.capabilities.find((entry) => entry.id === "image_wind_regression");
+  assert.ok(item);
   assert.equal(item.available, false);
   assert.equal(item.state, "unsupported_runtime");
   await wind({}, response);
   assert.equal(status, 503);
+  const payload = replies[1] as {code: string; provenance: {sourceClass: string}; predicted_wind_kt?: number};
   assert.equal(payload.code, item.reasonCode);
   assert.equal(payload.provenance.sourceClass, "unavailable");
   assert.equal(payload.predicted_wind_kt, undefined);

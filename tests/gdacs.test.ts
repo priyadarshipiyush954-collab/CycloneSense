@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { parseActiveCyclones, parseCycloneTrack } from "../server/gdacs";
 
 const pt = (lon: number, lat: number) => ({ type: "Point", coordinates: [lon, lat] });
-const tc = (over: any, geometry: any) => ({
+const tc = (over: Record<string, unknown>, geometry: unknown) => ({
   type: "Feature",
   geometry,
   properties: { eventtype: "TC", iscurrent: "true", eventid: 1, eventname: "TESTONE", alertlevel: "Orange",
@@ -73,7 +73,7 @@ test("severity already in knots is not converted again", () => {
 // the ordered track centres, Point_Polygon_Point_N carry a "DD/MM HH:MM UTC" label each,
 // Poly_Cones is the forecast cone, and `todate` is the dividing line between what has been
 // observed and what GDACS is forecasting.
-const geometryFixture = (over: any = {}) => {
+const geometryFixture = (over: Record<string, unknown> = {}) => {
   const base = {
     eventtype: "TC", eventid: 1001341, eventname: "TESTONE",
     fromdate: "2026-10-21T15:00:00", todate: "2026-10-23T03:00:00",
@@ -81,7 +81,7 @@ const geometryFixture = (over: any = {}) => {
   };
   const centres: [number, number][] = [[86, 12], [86.5, 13], [87, 14], [87.5, 15], [88, 16]];
   const labels = ["21/10 15:00 UTC", "22/10 03:00 UTC", "22/10 15:00 UTC", "23/10 03:00 UTC", "23/10 15:00 UTC"];
-  const features: any[] = [];
+  const features: {type: string; properties: {Class: string; polygonlabel?: string}; geometry: {type: string; coordinates: unknown}}[] = [];
   for (let i = 0; i < centres.length - 1; i++) {
     features.push({ type: "Feature", properties: { ...base, Class: `Line_Line_${i}` },
       geometry: { type: "LineString", coordinates: [centres[i], centres[i + 1]] } });
@@ -132,7 +132,7 @@ test("labels crossing into a new year resolve to the later year", () => {
 
 test("a track with no line segments falls back to the point polygon centres", () => {
   const fixture = geometryFixture();
-  fixture.features = fixture.features.filter((f: any) => !String(f.properties.Class).startsWith("Line_"));
+  fixture.features = fixture.features.filter((f) => !String(f.properties.Class).startsWith("Line_"));
   const track = parseCycloneTrack(fixture);
   assert.equal(track.points.length, 5);
   assert.deepEqual(track.points[0], { lat: 12, lon: 86, time: "2026-10-21T15:00:00.000Z", observed: true });
@@ -187,7 +187,7 @@ test("timestamps are joined to positions by their parsed index, not by array pos
   const fixture = geometryFixture();
   // GDACS does omit radii polygons for some early fixes.
   fixture.features = fixture.features.filter(
-    (f: any) => f.properties.Class !== "Point_Polygon_Point_0" && f.properties.Class !== "Point_Polygon_Point_1",
+    (f) => f.properties.Class !== "Point_Polygon_Point_0" && f.properties.Class !== "Point_Polygon_Point_1",
   );
   const track = parseCycloneTrack(fixture);
   assert.equal(track.points.length, 5);

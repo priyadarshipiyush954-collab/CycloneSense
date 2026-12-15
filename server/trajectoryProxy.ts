@@ -50,7 +50,7 @@ export function registerTrajectoryProxy(
       }
     },
     // Body-parser failures land here: report them instead of letting Express emit HTML.
-    (error: any, _req: Request, res: Response, next: NextFunction) => {
+    (error: { type?: unknown } | null, _req: Request, res: Response, next: NextFunction) => {
       if (res.headersSent) return next(error);
       if (error?.type === "entity.too.large") {
         res.status(413).json({ code: "INVALID_INPUT", detail: "That request is too large. Send the storm's recent fixes, not a dataset." });

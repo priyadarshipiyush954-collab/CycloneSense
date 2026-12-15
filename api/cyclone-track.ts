@@ -1,9 +1,10 @@
+import type { FunctionResponse } from "../server/functionResponse.js";
 // Vercel serverless function; the Express server (server.ts) serves the same route for Docker.
 import { getCycloneTrack } from "../server/gdacs.js";
 
 const NUMERIC_ID = /^[0-9]{1,12}$/;
 
-export default async function handler(req: any, res: any) {
+export default async function handler(req: { query?: Record<string, unknown> }, res: FunctionResponse) {
   const eventId = String(req.query?.eventId ?? "").trim();
   if (!NUMERIC_ID.test(eventId)) {
     res.status(400).json({ ok: false, error: "Pass eventId as the numeric GDACS event id." });

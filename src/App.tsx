@@ -83,7 +83,6 @@ export function App() {
   const sel = all.find((c) => c.id === selectedId) ?? nioList[0] ?? elsewhere[0] ?? null;
   const demoStorm: DemoStorm | null = demoSet?.storms.find((storm) => storm.name === demoName) ?? null;
   const demoIndex = demoStart ?? demoStorm?.default_start_index ?? null;
-  const demoFix = demoStorm && demoIndex !== null ? demoStorm.fixes[demoIndex] : null;
   const forecastLabel = demoStorm ? `${demoStorm.name} ${demoStorm.season}` : sel?.name ?? null;
 
   // Without a working Himawari layer, fall back to true colour rather than an empty map.
@@ -102,7 +101,7 @@ export function App() {
     : `${frameDay} (UTC)`;
   const onTileProblem = useCallback((p: boolean) => setBlank(p), []);
 
-  useEffect(() => { resolveNrt(LAYERS.find((l) => l.kind === "nrt")!).then(setNrt); }, []);
+  useEffect(() => { resolveNrt(LAYERS.find((l) => l.kind === "nrt")!).then(setNrt).catch(() => setNrt(null)); }, []);
   useEffect(() => {
     const controller = new AbortController();
     let busy = false;
@@ -183,13 +182,14 @@ export function App() {
     setActualTrack([]);
     setScore(null);
     setFc({ s: "loading" });
-    (async () => {
+    void (async () => {
       let observed: { lat: number; lon: number; time: string | null }[] = [];
       try {
         const query = new URLSearchParams({ eventId: sel.id });
         if (sel.episodeId) query.set("episodeId", sel.episodeId);
         const body = await fetch(`/api/cyclone-track?${query}`, { signal: ctl.signal }).then((r) => r.json());
         observed = body?.ok && !body.stale && Array.isArray(body?.track?.observed) ? body.track.observed : [];
+        if (ctl.signal.aborted) return;
         if (observed.length) setPastTrack(trackLatLngs(observed));
       } catch { /* no track geometry: fall back to the reported centre below */ }
       const observations = observed.length
@@ -201,9 +201,11 @@ export function App() {
       } catch (cause) {
         if (!ctl.signal.aborted) setFc({ s: "err", msg: String((cause as Error)?.message ?? cause).slice(0, 180) });
       }
-    })();
+    })().catch(() => {
+      if (!ctl.signal.aborted) setFc({ s: "err", msg: "Track data unavailable." });
+    });
     return () => ctl.abort();
-  }, [demoName, history, sel?.id, sel?.episodeId, sel?.lat, sel?.lon, sel?.windKt, sel?.name]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [demoName, history, sel]);
   useEffect(() => { const t = setTimeout(() => fly([17, 82], 4), 300); return () => clearTimeout(t); }, [fly]); // the opening fly-in
 
   // Weather for the chosen city, refreshed every 15 minutes.
@@ -212,7 +214,7 @@ export function App() {
     const ctl = new AbortController();
     const load = () => fetchWeather(p[1], p[2], ctl.signal).then((w) => setWx({ s: "ok", w })).catch((e) => !ctl.signal.aborted && setWx({ s: "err", msg: String(e?.message ?? e).slice(0, 120) }));
     setWx({ s: "loading" });
-    load();
+    void load();
     const t = setInterval(load, 15 * 60_000);
     return () => { ctl.abort(); clearInterval(t); };
   }, [city]);
@@ -270,7 +272,7 @@ export function App() {
         <p className="side-note">A research project, not an official warning system.</p>
       </aside>
 
-      <div className="main">
+      <main className="main">
         <header className="top" id="top">
           <div className="title"><h1>Live cyclone dashboard</h1><p>Bay of Bengal and Arabian Sea, with active storms worldwide</p></div>
           <form onSubmit={search} role="search" className="search">
@@ -291,7 +293,13 @@ export function App() {
               <LiveMap layer={layer} variant={variant} under={under} time={time} opacity={opacity} showCoast={showCoast} showLabels={showLabels} showStorms={showStorms}
                 showTrajectory={showTrajectory && (!history || !!demoName)} pastTrack={pastTrack} forecast={fc.s === "ok" ? fc.f : null} actualTrack={actualTrack}
                 markerLabel={recordLabel} cyclones={all} selectedId={sel?.id ?? null} onSelect={setSelectedId} view={view} onTileProblem={onTileProblem} />
-              <details className="layers" open={layersOpen}>
+              {/* eslint-disable-next-line jsx-a11y/no-noninteractive-element-interactions -- Escape from any nested input closes native details and restores summary focus */}
+              <details className="layers" open={layersOpen} onKeyDown={(event) => {
+                if (event.key === "Escape") {
+                  event.currentTarget.open = false;
+                  event.currentTarget.querySelector("summary")?.focus();
+                }
+              }}>
                 <summary><Icon name="layers" size={16} />Layers</summary>
                 <div role="radiogroup" aria-label="Satellite layer">
                   {LAYERS.map((l) => (
@@ -315,11 +323,6 @@ export function App() {
                   <li><i className="cone" />Uncalibrated error radius</li>
                 </ul>
               )}
-              {(blank || (wanted.kind === "nrt" && nrt === null)) && (
-                <p className="banner" role="status">
-                  {wanted.kind === "nrt" && nrt === null ? "The near real-time layer is not answering, so true colour is shown." : "This image is not available yet. Use the timeline to step back."}
-                </p>
-              )}
               {/* Hidden during a hindcast: the map is showing a historical storm, so a
                   card describing a different, live one belongs to a different picture. */}
               {sel && !demoName && (
@@ -336,6 +339,11 @@ export function App() {
                 </div>
               )}
             </div>
+            {(blank || (wanted.kind === "nrt" && nrt === null)) && (
+              <p className="banner" role="status">
+                {wanted.kind === "nrt" && nrt === null ? "The near real-time layer is not answering, so true colour is shown." : "This image is not available yet. Use the timeline to step back."}
+              </p>
+            )}
             <p className="note">NASA GIBS {variant.layer}. Requested {time}. Acquisition time unknown. Visual context only. {layer.note} Dimmer areas are filled in from the previous day's true colour. Click the map once to zoom with the scroll wheel.</p>
           </Card>
 
@@ -385,16 +393,16 @@ export function App() {
               {demoSet && (
                 <div className="tj-demo">
                   <div className="tj-demo-row" role="group" aria-label="Forecast subject">
-                    <button className={demoName ? "" : "on"} onClick={() => { setDemoName(null); setDemoStart(null); setScore(null); }}>
+                    <button aria-pressed={!demoName} className={demoName ? "" : "on"} onClick={() => { setDemoName(null); setDemoStart(null); setScore(null); }}>
                       Reported storm
                     </button>
                     {demoSet.storms.map((storm) => (
-                      <button key={storm.name} className={demoName === storm.name ? "on" : ""}
+                      <button aria-pressed={demoName === storm.name} key={storm.name} className={demoName === storm.name ? "on" : ""}
                         onClick={() => { setDemoName(storm.name); setDemoStart(storm.default_start_index); }}
-                        title={describeProvenance(storm.provenance)}
-                        aria-label={`${storm.name} ${storm.season}. ${describeProvenance(storm.provenance)}`}>
+                        title={describeProvenance(storm.provenance)}>
                         {storm.name} <small>{storm.season}</small>
                         {storm.provenance === "held-out" && <b className="unseen">unseen</b>}
+                        <span className="sr-only"> {describeProvenance(storm.provenance)}</span>
                       </button>
                     ))}
                   </div>
@@ -445,7 +453,8 @@ export function App() {
                     <div><dt>Track length</dt><dd>{Math.round(fc.f.summary.forecast_track_km)} km<small>over 48 hours</small></dd></div>
                   </dl>
                   <p className="tj-class">Research classification (IMD-style thresholds) · {fc.f.summary.intensity_class}</p>
-                  <table className="tj-table">
+                  {/* eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- keyboard users must be able to scroll the table horizontally */}
+                  <div className="table-scroll" role="region" aria-label="Experimental waypoints" tabIndex={0}><table className="tj-table">
                     <caption>Experimental waypoints with uncalibrated error radii</caption>
                     <thead><tr><th scope="col">Lead</th><th scope="col">Position</th><th scope="col">Wind</th><th scope="col">Pressure</th><th scope="col">Cone</th></tr></thead>
                     <tbody>
@@ -459,14 +468,15 @@ export function App() {
                         </tr>
                       ))}
                     </tbody>
-                  </table>
+                  </table></div>
                   {score && demoStorm && (
                     <div className="tj-score">
-                      <h4>Experimental replay against historical best track</h4>
+                      <h3>Experimental replay against historical best track</h3>
                       <p className={`tj-provenance ${demoStorm.provenance}`}>
                         {describeProvenance(demoStorm.provenance)}
                       </p>
-                      <table className="tj-table">
+                      {/* eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- keyboard users must be able to scroll the table horizontally */}
+                      <div className="table-scroll" role="region" aria-label="Replay comparison" tabIndex={0}><table className="tj-table">
                         <thead><tr><th scope="col">Lead</th><th scope="col">Forecast</th><th scope="col">Best track</th><th scope="col">Miss</th></tr></thead>
                         <tbody>
                           {score.leads.map((lead, i) => {
@@ -483,7 +493,7 @@ export function App() {
                             );
                           })}
                         </tbody>
-                      </table>
+                      </table></div>
                       <p className="tj-score-sum">
                         Mean track error {Math.round(score.meanErrorKm ?? 0)} km over the scored leads.
                         {demoStorm.landfall_index !== null && demoIndex !== null && (
@@ -544,7 +554,7 @@ export function App() {
             <p><a href="https://mausam.imd.gov.in/" target="_blank" rel="noreferrer">IMD weather and cyclone bulletins</a></p></Reveal>
         </section>
         <footer className="credits">Imagery: NASA GIBS / EOSDIS, JMA Himawari. Cyclone positions: GDACS. Weather: Open-Meteo.com (CC BY 4.0). Coastlines: Natural Earth.</footer>
-      </div>
+      </main>
     </div>
   );
 }

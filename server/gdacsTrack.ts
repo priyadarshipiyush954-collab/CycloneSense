@@ -1,3 +1,4 @@
+import { featuresOf } from "../shared/record.js";
 // Per-event GDACS track geometry.
 //
 // The event list carries only the current centroid. The per-event geometry endpoint
@@ -102,8 +103,8 @@ function ringToLatLng(coordinates: unknown): [number, number][] | null {
 }
 
 /** Turn one GDACS getgeometry response into an ordered track split at `todate`. */
-export function parseCycloneTrack(geojson: any): CycloneTrack {
-  const features: any[] = Array.isArray(geojson?.features) ? geojson.features : [];
+export function parseCycloneTrack(geojson: unknown): CycloneTrack {
+  const features = featuresOf(geojson);
   if (!features.length) return emptyTrack();
 
   const first = features[0]?.properties ?? {};
