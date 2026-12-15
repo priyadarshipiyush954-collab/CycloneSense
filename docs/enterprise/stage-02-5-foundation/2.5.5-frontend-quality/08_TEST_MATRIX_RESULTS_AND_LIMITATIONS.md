@@ -19,6 +19,12 @@ Windows PowerShell from repository root. Node 24.20.0, npm 12.2.0. Use npm.cmd o
 
 Negative controls use node tests/negativeControls.mjs. Undefined JS identifier exited 1 with no-undef. The incompatible assignment exited 2 with TS2322. Unnamed button, wrong main count and missing Vite import each exited 1 with axe-button-name, component-control and missing-control resolution evidence respectively. An initial harness assumed TypeScript exited 1 and correctly failed until the actual diagnostic exit was accounted for. Initial scans exposed overflow and accessibility violations. Other intermediate failures included a focus starting point after a replay click, waiting for an absent outage card and CSP racing inline scanner insertion. The final harness uses separate keyboard setup and an init script without relaxing application CSP.
 
+## Linux runner evidence
+
+[Implementation run](https://github.com/priyadarshipiyush954-collab/CycloneSense/actions/runs/49480564643) passed. Ubuntu app job 152322730729 repeated all frontend gates with 85 passing web tests, six component cases, six clean axe scans, six keyboard cases, 15 smoke cases and all five control failures detected. Linux Python job 152322730332 passed both dependency checks and the explicit symlink regression. The combined Python matrix passed 218, zero skipped and one real Model A test deselected, with five warnings. The symlink result is included in 218.
+
+Docker job 152323185381 built local monitoring (246,424,394 bytes) and research (1,111,822,856 bytes) images, verified non-root identity, readiness, missing wind, pinned trajectory inference, shutdown and restart. The 16 browser cases include 15 repeats and one container capability check. No image was published. No claim of local Docker or hosted provider execution.
+
 ## Dependencies
 
 Windows logical node_modules bytes went from 122,652,771 to 170,370,725. Production-only footprint was 14,167,587 bytes. Eight new direct development tools and 205 additional transitive lock entries, all development-only. Removed 20 platform compiler packages. TypeScript was the only pre-existing package version changed. No new install script required. ESLint 9 deprecation is outstanding. No Python lock change.
