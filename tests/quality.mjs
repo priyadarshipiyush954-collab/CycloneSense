@@ -68,7 +68,8 @@ async function keyboard(page, scenario) {
   await focused(skip);
   await key("Tab");
   await key("Tab");
-  await focused(page.getByRole("link", {name:"Dashboard", exact:true}));
+  await focused(page.viewportSize().width <= 820 ? page.getByLabel("Choose workspace") :
+    page.getByRole("link", {name:"Overview", exact:true}));
   await key("Shift+Tab");
   await key("Shift+Tab");
   await focused(skip);

@@ -1,3 +1,5 @@
+import { Assets } from "./Assets";
+import { pages, route, title, stormId, Reports, ServicePanel, useServices } from "./Workspace";
 import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { describeFeed, failureOf, feedResult, readFeed, type ActiveCycloneResult, type ActiveCyclone } from "../shared/cycloneFeed";
 import { LiveMap, PLACES } from "./LiveMap";
@@ -19,7 +21,6 @@ const defaultDay = () => utcDay(new Date(Date.now() - (new Date().getUTCHours() 
 const ALERT_TEXT: Record<string, string> = { Red: "Red alert", Orange: "Orange alert", Green: "Green" };
 const ALERT_COLOR: Record<string, string> = { Red: "var(--red)", Orange: "var(--orange)", Green: "var(--green)" };
 const CITIES = PLACES.filter((p) => p[3] === "city");
-const NAV: [string, string, string][] = [["top", "Dashboard", "dash"], ["map", "Live map", "map"], ["alerts", "Cyclones", "storm"], ["timeline", "Timeline", "clock"], ["weather", "Weather", "temp"], ["research", "Research", "flask"], ["safety", "Safety", "shield"]];
 const COMPASS = ["N", "NE", "E", "SE", "S", "SW", "W", "NW"];
 const when = (s: string | null) => (s ? new Date(/Z|[+-]\d\d:?\d\d$/.test(s) ? s : s + "Z").toLocaleString("en-IN", { timeZone: "UTC", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", hour12: false }) + " UTC" : "unknown");
 const kmh = (kt: number) => Math.round(kt * 1.852);
@@ -61,15 +62,24 @@ export function App() {
   const [demoName, setDemoName] = useState<string | null>(null);
   const [demoStart, setDemoStart] = useState<number | null>(null);
   const [score, setScore] = useState<HindcastScore | null>(null);
-  const [selectedId, setSelectedId] = useState<string | null>(null);
-  const [view, setView] = useState<{ center: [number, number]; zoom: number; n: number }>({ center: [20, 128], zoom: 3, n: 0 });
+  const [selectedId, setSelectedId] = useState<string | null>(stormId);
+  const [view, setView] = useState<{ center: [number, number]; zoom: number; n: number }>({ center: [17, 82], zoom: 4, n: 0 });
   const [blank, setBlank] = useState(false);
   const [city, setCity] = useState("Chennai");
   const [wx, setWx] = useState<{ s: "loading" } | { s: "ok"; w: Weather } | { s: "err"; msg: string }>({ s: "loading" });
   const [clock, setClock] = useState(() => new Date());
   const [query, setQuery] = useState("");
   const [miss, setMiss] = useState(false);
-  const [active, setActive] = useState("top");
+  const [compact, toggle] = useState(false);
+  const [refresh, reload] = useState(0);
+  const [filter, searchStorms] = useState("");
+  const [local, restrict] = useState(false);
+  const [fixes, setFixes] = useState<{lat:number;lon:number;time:string|null}[]>([]);
+  const services = useServices();
+  const overview = route === "overview";
+  const archive = route === "history";
+  const mapped = overview || ["forecast","storm","monitoring","history"].includes(route);
+  const [replaying, playReplay] = useState(false);
   const [layersOpen] = useState(() => innerWidth > 1400); // starts closed on smaller screens so the map stays visible
   const n = useRef(0);
   const fly = useCallback((center: [number, number], zoom: number) => setView({ center, zoom, n: ++n.current }), []);
@@ -80,7 +90,8 @@ export function App() {
   const all = feed?.cyclones ?? []; // Iteration only; confirmed counts come from currentCount.
   const nioList = all.filter((c) => c.nio);
   const elsewhere = all.filter((c) => !c.nio);
-  const sel = all.find((c) => c.id === selectedId) ?? nioList[0] ?? elsewhere[0] ?? null;
+  const matches = [...nioList, ...(local ? [] : elsewhere)].filter(c => c.name.toLowerCase().includes(filter.trim().toLowerCase()));
+  const sel = all.find((c) => c.id === selectedId) ?? (selectedId && route === "storm" ? null : nioList[0] ?? elsewhere[0] ?? null);
   const demoStorm: DemoStorm | null = demoSet?.storms.find((storm) => storm.name === demoName) ?? null;
   const demoIndex = demoStart ?? demoStorm?.default_start_index ?? null;
   const forecastLabel = demoStorm ? `${demoStorm.name} ${demoStorm.season}` : sel?.name ?? null;
@@ -101,7 +112,7 @@ export function App() {
     : `${frameDay} (UTC)`;
   const onTileProblem = useCallback((p: boolean) => setBlank(p), []);
 
-  useEffect(() => { resolveNrt(LAYERS.find((l) => l.kind === "nrt")!).then(setNrt).catch(() => setNrt(null)); }, []);
+  useEffect(() => { if (mapped) resolveNrt(LAYERS.find((l) => l.kind === "nrt")!).then(setNrt).catch(() => setNrt(null)); }, [mapped]);
   useEffect(() => {
     const controller = new AbortController();
     let busy = false;
@@ -126,7 +137,7 @@ export function App() {
     void load();
     const t = setInterval(load, 10 * 60_000);
     return () => { controller.abort(); clearInterval(t); };
-  }, []);
+  }, [refresh]);
   useEffect(() => { const t = setInterval(() => setClock(new Date()), 30_000); return () => clearInterval(t); }, []);
 
   useEffect(() => {
@@ -140,9 +151,22 @@ export function App() {
   // The demo storms are a committed static file, so this cannot fail the live dashboard.
   useEffect(() => {
     const ctl = new AbortController();
-    fetchDemoStorms(ctl.signal).then(setDemoSet).catch(() => {});
+    fetchDemoStorms(ctl.signal).then(data => {
+      if (ctl.signal.aborted) return;
+      setDemoSet(data);
+      if (archive && data.storms.length) setDemoName(data.storms[0].name);
+    }).catch(() => {});
     return () => ctl.abort();
-  }, []);
+  }, [archive]);
+
+  useEffect(() => {
+    if (!replaying || !demoStorm || demoIndex === null) return;
+    const timer = setTimeout(() => {
+      if (demoIndex < demoStorm.usable_start_range[1]) setDemoStart(demoIndex + 1);
+      else playReplay(false);
+    }, 1800);
+    return () => clearTimeout(timer);
+  }, [demoIndex, demoStorm, replaying]);
 
   // Hindcast: forecast from the chosen fix and keep what the storm actually did next.
   useEffect(() => {
@@ -175,7 +199,8 @@ export function App() {
   // is a nicety: without it the forecast still runs from the single reported position,
   // and the API reports that it had to pad the input.
   useEffect(() => {
-    if (demoName) return; // a hindcast is on screen; leave it alone
+    setFixes([]);
+    if (demoName || archive || !mapped) return; // a hindcast is on screen; leave it alone
     if (!sel || history) { setPastTrack([]); setActualTrack([]); setFc({ s: "idle" }); return; }
     const ctl = new AbortController();
     setPastTrack([]);
@@ -190,6 +215,7 @@ export function App() {
         const body = await fetch(`/api/cyclone-track?${query}`, { signal: ctl.signal }).then((r) => r.json());
         observed = body?.ok && !body.stale && Array.isArray(body?.track?.observed) ? body.track.observed : [];
         if (ctl.signal.aborted) return;
+        setFixes(observed);
         if (observed.length) setPastTrack(trackLatLngs(observed));
       } catch { /* no track geometry: fall back to the reported centre below */ }
       const observations = observed.length
@@ -205,11 +231,11 @@ export function App() {
       if (!ctl.signal.aborted) setFc({ s: "err", msg: "Track data unavailable." });
     });
     return () => ctl.abort();
-  }, [demoName, history, sel]);
-  useEffect(() => { const t = setTimeout(() => fly([17, 82], 4), 300); return () => clearTimeout(t); }, [fly]); // the opening fly-in
+  }, [demoName, history, sel, archive, mapped]);
 
   // Weather for the chosen city, refreshed every 15 minutes.
   useEffect(() => {
+    if (!mapped || archive) return;
     const p = CITIES.find((c) => c[0] === city)!;
     const ctl = new AbortController();
     const load = () => fetchWeather(p[1], p[2], ctl.signal).then((w) => setWx({ s: "ok", w })).catch((e) => !ctl.signal.aborted && setWx({ s: "err", msg: String(e?.message ?? e).slice(0, 120) }));
@@ -217,7 +243,7 @@ export function App() {
     void load();
     const t = setInterval(load, 15 * 60_000);
     return () => { ctl.abort(); clearInterval(t); };
-  }, [city]);
+  }, [city, mapped, archive]);
 
   // Timeline playback: oldest frame to newest, then loop.
   useEffect(() => {
@@ -226,22 +252,7 @@ export function App() {
     return () => clearInterval(t);
   }, [playing, speed, maxStep]);
 
-  // Scroll-spy: of the sections whose top has passed 40% of the viewport, the one closest to that line is active.
-  useEffect(() => {
-    const on = () => {
-      let cur = "top", best = -Infinity;
-      for (const [id] of NAV) {
-        const top = document.getElementById(id)?.getBoundingClientRect().top ?? Infinity;
-        if (scrollY > 120 && top < innerHeight * 0.4 && top > best) { best = top; cur = id; }
-      }
-      setActive(cur);
-    };
-    on();
-    addEventListener("scroll", on, { passive: true });
-    return () => removeEventListener("scroll", on);
-  }, []);
-
-  const pick = (c: ActiveCyclone) => { setSelectedId(c.id); fly([c.lat, c.lon], c.nio ? 6 : 5); document.getElementById("map")?.scrollIntoView({ behavior: "smooth", block: "start" }); };
+  const pick = (c: ActiveCyclone) => { setDemoName(null); playReplay(false); setSelectedId(c.id); fly([c.lat, c.lon], c.nio ? 6 : 5); document.getElementById("map")?.scrollIntoView({ behavior: "smooth", block: "start" }); };
   const chooseLayer = (id: string) => { setLayerId(id); setStep(0); setPlaying(false); };
   const search = (e: FormEvent) => {
     e.preventDefault();
@@ -257,148 +268,25 @@ export function App() {
   const strongest = [...all].sort((a, b) => (b.windKt ?? 0) - (a.windKt ?? 0))[0];
   const alertCount = (a: string) => all.filter((c) => c.alert === a).length;
   const status = describeFeed(feed);
+  const lab = route === "forecast";
+  const focused = lab || archive;
   const w = wx.s === "ok" ? wx.w : null;
 
-  return (
-    <div className="app">
-      <a href="#map" className="skip">Skip to the map</a>
-      <aside className="side">
-        <a href="#top" className="logo"><svg width="30" height="30" viewBox="0 0 40 40" aria-hidden="true"><circle cx="20" cy="20" r="19" fill="var(--blue)" /><path d="M20 20m-3 0a3 3 0 1 0 6 0 3 3 0 1 0-6 0 M20 8a12 12 0 0 1 12 12 M20 32A12 12 0 0 1 8 20" fill="none" stroke="#fff" strokeWidth="3" strokeLinecap="round" /></svg>CycloneSense</a>
-        <nav aria-label="Sections">
-          {NAV.map(([id, label, icon]) => (
-            <a key={id} href={`#${id}`} aria-current={active === id ? "true" : undefined}><Icon name={icon} />{label}</a>
-          ))}
-        </nav>
-        <p className="side-note">A research project, not an official warning system.</p>
-      </aside>
-
-      <main className="main">
-        <header className="top" id="top">
-          <div className="title"><h1>Live cyclone dashboard</h1><p>Bay of Bengal and Arabian Sea, with active storms worldwide</p></div>
-          <form onSubmit={search} role="search" className="search">
-            <Icon name="search" size={16} />
-            <input value={query} onChange={(e) => { setQuery(e.target.value); setMiss(false); }} list="places" placeholder="Search a city, sea or storm" aria-label="Search a city, sea or storm" />
-            <datalist id="places">{[...PLACES.map((p) => p[0]), ...all.map((c) => c.name)].map((x) => <option key={x} value={x} />)}</datalist>
-            {miss && <span className="miss" role="status">No match</span>}
-          </form>
-          <div className="live" title="Dashboard clock"><i className="dot" />UTC clock<b>{clock.toISOString().slice(11, 16)} UTC</b></div>
-          <a className="btn" href="https://mausam.imd.gov.in/" target="_blank" rel="noreferrer"><Icon name="bell" size={16} />Official warnings</a>
-        </header>
-
-        <p className="summary card" style={{ ["--i" as string]: 0 }}><b>Situation summary</b> {status} <small>GDACS event awareness. No official advisory feed is integrated. Refer to IMD for official warnings.</small></p>
-
-        <div className="grid">
-          <Card id="map" title="Satellite imagery" icon="map" i={1} className="map-card" aside={<span className="pill">{layer.label}</span>}>
-            <div className="map-wrap">
-              <LiveMap layer={layer} variant={variant} under={under} time={time} opacity={opacity} showCoast={showCoast} showLabels={showLabels} showStorms={showStorms}
-                showTrajectory={showTrajectory && (!history || !!demoName)} pastTrack={pastTrack} forecast={fc.s === "ok" ? fc.f : null} actualTrack={actualTrack}
-                markerLabel={recordLabel} cyclones={all} selectedId={sel?.id ?? null} onSelect={setSelectedId} view={view} onTileProblem={onTileProblem} />
-              {/* eslint-disable-next-line jsx-a11y/no-noninteractive-element-interactions -- Escape from any nested input closes native details and restores summary focus */}
-              <details className="layers" open={layersOpen} onKeyDown={(event) => {
-                if (event.key === "Escape") {
-                  event.currentTarget.open = false;
-                  event.currentTarget.querySelector("summary")?.focus();
-                }
-              }}>
-                <summary><Icon name="layers" size={16} />Layers</summary>
-                <div role="radiogroup" aria-label="Satellite layer">
-                  {LAYERS.map((l) => (
-                    <label key={l.id} className={l.id === layer.id ? "on" : ""}>
-                      <input type="radio" name="layer" checked={l.id === layer.id} onChange={() => chooseLayer(l.id)} />
-                      <span>{l.label}{l.kind === "nrt" && (nrt === "loading" ? " (checking)" : nrt === null ? " (unavailable)" : "")}</span>
-                    </label>
-                  ))}
-                </div>
-                <label className="slider">Imagery opacity<input type="range" min="0.2" max="1" step="0.05" value={opacity} onChange={(e) => setOpacity(+e.target.value)} /></label>
-                <label className="chk"><input type="checkbox" checked={showCoast} onChange={(e) => setShowCoast(e.target.checked)} />Coastlines</label>
-                <label className="chk"><input type="checkbox" checked={showLabels} onChange={(e) => setShowLabels(e.target.checked)} />City and sea names</label>
-                <label className="chk"><input type="checkbox" checked={showStorms} onChange={(e) => setShowStorms(e.target.checked)} />{recordLabel} cyclone markers</label>
-                <label className="chk"><input type="checkbox" checked={showTrajectory} onChange={(e) => setShowTrajectory(e.target.checked)} />Track and forecast cone</label>
-              </details>
-              {showTrajectory && (!history || !!demoName) && fc.s === "ok" && (
-                <ul className="tj-legend" aria-label="Track legend">
-                  <li><i className="observed" />{demoName ? "Historical best track" : "GDACS reported track"}</li>
-                  <li><i className="forecast" />{fc.f.source === "trained-sequence-model" ? "Experimental model" : "Motion extrapolation"}</li>
-                  {actualTrack.length > 1 && <li><i className="actual" />Later best-track fixes</li>}
-                  <li><i className="cone" />Uncalibrated error radius</li>
-                </ul>
-              )}
-              {/* Hidden during a hindcast: the map is showing a historical storm, so a
-                  card describing a different, live one belongs to a different picture. */}
-              {sel && !demoName && (
-                <div className="storm" aria-live="polite">
-                  <div className="s-head"><b>{recordLabel}: {sel.name}</b><span className="alert" style={{ background: ALERT_COLOR[sel.alert] ?? "var(--mute)" }}>{ALERT_TEXT[sel.alert] ?? sel.alert}</span></div>
-                  <dl>
-                    <dt>Location</dt><dd>{sel.nio ? "Bay of Bengal / Arabian Sea" : "Outside the North Indian Ocean"}</dd>
-                    <dt>Wind</dt><dd>{sel.windKt != null ? `${sel.windKt} kt (${kmh(sel.windSource?.kt ?? sel.windKt)} km/h)` : "not reported"}</dd>
-                    <dt>Position</dt><dd>{Math.abs(sel.lat).toFixed(1)}°{sel.lat >= 0 ? "N" : "S"} {Math.abs(sel.lon).toFixed(1)}°{sel.lon >= 0 ? "E" : "W"}</dd>
-                    <dt>Event start</dt><dd>{when(sel.from)}</dd>
-                    <dt>Record modified</dt><dd>{when(sel.updated)}</dd>
-                  </dl>
-                  <div className="s-act"><button onClick={() => fly([sel.lat, sel.lon], 6)}>Fly to storm</button>{sel.url && <a href={sel.url} target="_blank" rel="noreferrer">GDACS report</a>}</div>
-                </div>
-              )}
-            </div>
-            {(blank || (wanted.kind === "nrt" && nrt === null)) && (
-              <p className="banner" role="status">
-                {wanted.kind === "nrt" && nrt === null ? "The near real-time layer is not answering, so true colour is shown." : "This image is not available yet. Use the timeline to step back."}
-              </p>
-            )}
-            <p className="note">NASA GIBS {variant.layer}. Requested {time}. Acquisition time unknown. Visual context only. {layer.note} Dimmer areas are filled in from the previous day's true colour. Click the map once to zoom with the scroll wheel.</p>
-          </Card>
-
-          <div className="rail">
-            <Card id="alerts" title="Storm alerts" icon="bell" i={2} aside={<span className="pill">{feed?.currentCount != null ? feed.currentCount + " active" : "Current count unknown"}</span>}>
-              <p role="status">{status}</p>
-              {feed?.lastKnown && <p className="note">Provider-reported GDACS events. Observation time unknown. Retrieved {feed.lastSuccess}. Alert colours indicate humanitarian impact. Wind averaging period unknown. Retrieval age measures feed access only.</p>}
-              <ul className="alerts">
-                {[...nioList, ...elsewhere].map((c) => (
-                  <li key={c.id}>
-                    <button onClick={() => pick(c)} aria-pressed={sel?.id === c.id}>
-                      <i style={{ background: ALERT_COLOR[c.alert] ?? "var(--mute)" }} />
-                      <span><b>{recordLabel}: {c.name}</b><small>{ALERT_TEXT[c.alert] ?? c.alert}{c.windKt != null ? `, ${c.windKt} kt` : ""}{c.nio ? ", near India" : ""}</small></span>
-                    </button>
-                  </li>
-                ))}
-              </ul>
-              {feed?.ok && <p className="note">Source: {feed.source}. {feed.stale ? "Last successful update. " : ""}Colours are GDACS humanitarian levels, not IMD categories.</p>}
-            </Card>
-
-            <Card id="weather" title="Current conditions" icon="temp" i={3} aside={
-              <select value={city} onChange={(e) => setCity(e.target.value)} aria-label="City">{CITIES.map((c) => <option key={c[0]}>{c[0]}</option>)}</select>}>
-              {wx.s === "loading" && <p className="muted">Loading weather…</p>}
-              {wx.s === "err" && <p className="warn">The weather service could not be reached. <small>Reason: {wx.msg}</small></p>}
-              {w && (
-                <>
-                  <div className="now"><b>{Math.round(w.temp)}°C</b>
-                    <ul><li>Humidity {Math.round(w.humidity)}%</li><li>Pressure {Math.round(w.pressure)} hPa</li><li>Wind {Math.round(w.windKmh)} km/h from {COMPASS[Math.round(w.windDir / 45) % 8]}</li><li>Gusts {Math.round(w.gustKmh)} km/h</li></ul></div>
-                  <h3>Pressure, 48 hours</h3>
-                  <PressureChart series={w.series} nowIndex={w.nowIndex} />
-                  {w.tendency3h !== null && (
-                    <p className={`tend ${w.tendency3h <= -3 ? "fast" : ""}`}>
-                      {Math.abs(w.tendency3h).toFixed(1)} hPa {w.tendency3h < 0 ? "fall" : "rise"} in the last 3 hours.
-                      {w.tendency3h <= -3 && " A fall this fast can mean a storm or front is approaching. Check official bulletins."}
-                    </p>
-                  )}
-                  <p className="note">Weather data by <a href="https://open-meteo.com/" target="_blank" rel="noreferrer">Open-Meteo.com</a>, model values at {city}, valid {w.time}. Surface pressure at the city. Retrieved {w.provenance.retrievedAt ?? "unknown"}.</p>
-                </>
-              )}
-            </Card>
-          </div>
-
-          <div className="bottom">
-            <Card id="trajectory" title="Experimental trajectory" icon="storm" i={7} className="tj-card"
+  const trajectoryPanel = (
+    <Card id="trajectory" title="Experimental trajectory" icon="storm" i={7} className="tj-card"
               aside={fc.s === "ok" ? <span className="pill">{fc.f.source === "trained-sequence-model" ? "Experimental sequence model" : "Extrapolation"}</span> : undefined}>
               <p className="note">Historical replay uses NOAA IBTrACS best tracks. Experimental results provide no official advisory.</p>
+              {archive && !demoSet && <p>Historical archive not loaded.</p>}
+              {demoStorm && <p className="note">Replay uses historical fixes only. Background satellite imagery follows its own date.</p>}
               {demoSet && (
                 <div className="tj-demo">
                   <div className="tj-demo-row" role="group" aria-label="Forecast subject">
-                    <button aria-pressed={!demoName} className={demoName ? "" : "on"} onClick={() => { setDemoName(null); setDemoStart(null); setScore(null); }}>
+                    {!archive && <button aria-pressed={!demoName} className={demoName ? "" : "on"} onClick={() => { setDemoName(null); playReplay(false); setDemoStart(null); setScore(null); }}>
                       Reported storm
-                    </button>
+                    </button>}
                     {demoSet.storms.map((storm) => (
                       <button aria-pressed={demoName === storm.name} key={storm.name} className={demoName === storm.name ? "on" : ""}
-                        onClick={() => { setDemoName(storm.name); setDemoStart(storm.default_start_index); }}
+                        onClick={() => { playReplay(false); setDemoName(storm.name); setDemoStart(storm.default_start_index); }}
                         title={describeProvenance(storm.provenance)}>
                         {storm.name} <small>{storm.season}</small>
                         {storm.provenance === "held-out" && <b className="unseen">unseen</b>}
@@ -407,6 +295,10 @@ export function App() {
                     ))}
                   </div>
                   {demoStorm && demoIndex !== null && (
+                    <><div className="tools"><button onClick={() => {
+                      if (demoIndex === demoStorm.usable_start_range[1]) setDemoStart(demoStorm.usable_start_range[0]);
+                      playReplay(!replaying);
+                    }}>{replaying ? "Pause replay" : "Play replay"}</button></div>
                     <label className="tj-demo-when">
                       Historical replay start
                       <select value={demoIndex} onChange={(e) => setDemoStart(+e.target.value)}>
@@ -414,7 +306,7 @@ export function App() {
                           <option key={f.time} value={i}>{f.time.slice(0, 16).replace("T", " ")} UTC · {f.wind_kt == null ? "Wind unknown" : Math.round(f.wind_kt) + " kt"}</option>
                         ) : null)}
                       </select>
-                    </label>
+                    </label></>
                   )}
                   {demoStorm && (
                     <p className="note">
@@ -452,7 +344,7 @@ export function App() {
                     <div><dt>Pressure to +48 h</dt><dd>{fc.f.summary.pressure_change_hpa > 0 ? "+" : ""}{Math.round(fc.f.summary.pressure_change_hpa)} hPa<small>{describePressureChange(fc.f.summary.pressure_change_hpa)}</small></dd></div>
                     <div><dt>Track length</dt><dd>{Math.round(fc.f.summary.forecast_track_km)} km<small>over 48 hours</small></dd></div>
                   </dl>
-                  <p className="tj-class">Research classification (IMD-style thresholds) · {fc.f.summary.intensity_class}</p>
+                  <p className="tj-class">Research classification (IMD-style thresholds) · {fc.f.summary.intensity_class || "unknown"}</p>
                   {/* eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- keyboard users must be able to scroll the table horizontally */}
                   <div className="table-scroll" role="region" aria-label="Experimental waypoints" tabIndex={0}><table className="tj-table">
                     <caption>Experimental waypoints with uncalibrated error radii</caption>
@@ -495,7 +387,7 @@ export function App() {
                         </tbody>
                       </table></div>
                       <p className="tj-score-sum">
-                        Mean track error {Math.round(score.meanErrorKm ?? 0)} km over the scored leads.
+                        {score.meanErrorKm === null ? "No matched fixes to score." : "Mean track error " + Math.round(score.meanErrorKm) + " km over the scored leads."}
                         {demoStorm.landfall_index !== null && demoIndex !== null && (
                           <> First historical zero-distance fix was +{(demoStorm.landfall_index - demoIndex) * (demoSet?.step_hours ?? 6)} h
                           at {formatPosition(demoStorm.fixes[demoStorm.landfall_index].lat, demoStorm.fixes[demoStorm.landfall_index].lon)}.</>
@@ -504,14 +396,167 @@ export function App() {
                     </div>
                   )}
                   <p className="note">
-                    Generated {fc.f.forecast_generated_at}. Reference time {fc.f.provenance?.referenceTime ?? "unknown"}. {fc.f.provenance?.radiusMethod ?? "Radius source unknown"}. Coast proximity alone cannot establish exposure. {fc.f.model}. Started from {fc.f.observations_used} input {fc.f.observations_used === 1 ? "fix" : "fixes"}.
+                    Generated {fc.f.forecast_generated_at || "unknown"}. Reference time {fc.f.provenance?.referenceTime ?? "unknown"}. {fc.f.provenance?.radiusMethod ?? "Radius source unknown"}. Coast proximity alone cannot establish exposure. {fc.f.model || "Model unknown"}. Started from {fc.f.observations_used} input {fc.f.observations_used === 1 ? "fix" : "fixes"}.
                     {fc.f.inputs_imputed.length > 0 && ` Derived rather than observed: ${fc.f.inputs_imputed.join(", ")}.`}
                     {" "}{fc.f.disclaimer}
                   </p>
                 </>
               )}
             </Card>
+  );
 
+  return (
+    <div className={compact ? "app compact" : "app"} data-view={route}>
+      <a href={mapped ? "#map" : "#top"} className="skip">{mapped ? "Skip to the map" : "Skip to content"}</a>
+      <aside className="side">
+        <a href="?view=overview" aria-label="CycloneSense" className="logo"><svg width="30" height="30" viewBox="0 0 40 40" aria-hidden="true"><circle cx="20" cy="20" r="19" fill="var(--blue)" /><path d="M20 20m-3 0a3 3 0 1 0 6 0 3 3 0 1 0-6 0 M20 8a12 12 0 0 1 12 12 M20 32A12 12 0 0 1 8 20" fill="none" stroke="#fff" strokeWidth="3" strokeLinecap="round" /></svg><span>CycloneSense</span></a>
+        <select className="mobile-pages" aria-label="Choose workspace" value={route}
+          onChange={e => { location.search = "?view=" + e.target.value; }}>
+          {pages.map(([id,label]) => <option key={id} value={id}>{label}</option>)}
+        </select>
+        <nav aria-label="Sections">
+          {pages.map(([id, label, icon]) => (
+            <a key={id} aria-label={label} title={label} href={"?view=" + id} aria-current={route === id ? "page" : undefined}><Icon name={icon} /><span>{label}</span></a>
+          ))}
+        </nav>
+        <button className="nav-toggle" aria-expanded={!compact} aria-label={compact ? "Expand navigation" : "Collapse navigation"} onClick={() => toggle(!compact)}>{compact ? "→" : "←  Collapse navigation"}</button>
+        <p className="side-note">Research workspace<br/>Build {services.build}</p>
+      </aside>
+
+      <main className="main">
+        <header className="top" id="top">
+          <div className="title"><p>India · Research workspace</p><h1>{title}</h1></div>
+          {mapped && !archive && <form onSubmit={search} role="search" className="search">
+            <Icon name="search" size={16} />
+            <input value={query} onChange={(e) => { setQuery(e.target.value); setMiss(false); }} list="places" placeholder="Search a city, sea or storm" aria-label="Search a city, sea or storm" />
+            <datalist id="places">{[...PLACES.map((p) => p[0]), ...all.map((c) => c.name)].map((x) => <option key={x} value={x} />)}</datalist>
+            {miss && <span className="miss" role="status">No match</span>}
+          </form>}
+          <div className="live" title="Dashboard clock">GDACS · {feed?.state ?? "loading"}<b>{clock.toISOString().slice(11, 16)} UTC</b></div>
+          <a className="btn" href="https://mausam.imd.gov.in/" target="_blank" rel="noreferrer"><Icon name="bell" size={16} />Official warnings</a>
+        </header>
+
+        <p className="summary card" style={{ ["--i" as string]: 0 }}><b>{archive ? "Separate live feed" : "Situation summary"}</b> {status} <small>GDACS event awareness. No official advisory feed is integrated. Refer to IMD for official warnings.</small></p>
+
+        {route === "assets" && <Assets/>}
+        {route === "reports" && <Reports/>}
+        {mapped && <div className="grid">
+          {focused && trajectoryPanel}
+          <Card id="map" title={demoStorm ? "Historical track · " + demoStorm.name : "Satellite imagery"} icon="map" i={1} className="map-card" aside={<span className="pill">{layer.label}</span>}>
+            <div className="map-wrap">
+              <LiveMap layer={layer} variant={variant} under={under} time={time} opacity={opacity} showCoast={showCoast} showLabels={showLabels} showStorms={showStorms && !demoName && !archive}
+                showTrajectory={showTrajectory && (!history || !!demoName)} pastTrack={pastTrack} forecast={fc.s === "ok" ? fc.f : null} actualTrack={actualTrack}
+                markerLabel={recordLabel} cyclones={all} selectedId={sel?.id ?? null} onSelect={setSelectedId} view={view} onTileProblem={onTileProblem} />
+              {/* eslint-disable-next-line jsx-a11y/no-noninteractive-element-interactions -- Escape from any nested input closes native details and restores summary focus */}
+              <details className="layers" open={layersOpen} onKeyDown={(event) => {
+                if (event.key === "Escape") {
+                  event.currentTarget.open = false;
+                  event.currentTarget.querySelector("summary")?.focus();
+                }
+              }}>
+                <summary><Icon name="layers" size={16} />Layers</summary>
+                <div role="radiogroup" aria-label="Satellite layer">
+                  {LAYERS.map((l) => (
+                    <label key={l.id} className={l.id === layer.id ? "on" : ""}>
+                      <input type="radio" name="layer" checked={l.id === layer.id} onChange={() => chooseLayer(l.id)} />
+                      <span>{l.label}{l.kind === "nrt" && (nrt === "loading" ? " (checking)" : nrt === null ? " (unavailable)" : "")}</span>
+                    </label>
+                  ))}
+                </div>
+                <label className="slider">Imagery opacity<input type="range" min="0.2" max="1" step="0.05" value={opacity} onChange={(e) => setOpacity(+e.target.value)} /></label>
+                <label className="chk"><input type="checkbox" checked={showCoast} onChange={(e) => setShowCoast(e.target.checked)} />Coastlines</label>
+                <label className="chk"><input type="checkbox" checked={showLabels} onChange={(e) => setShowLabels(e.target.checked)} />City and sea names</label>
+                {!demoName && !archive && <label className="chk"><input type="checkbox" checked={showStorms} onChange={(e) => setShowStorms(e.target.checked)} />{recordLabel} cyclone markers</label>}
+                <label className="chk"><input type="checkbox" checked={showTrajectory} onChange={(e) => setShowTrajectory(e.target.checked)} />Track and forecast cone</label>
+              </details>
+              {showTrajectory && (!history || !!demoName) && fc.s === "ok" && (
+                <ul className="tj-legend" aria-label="Track legend">
+                  <li><i className="observed" />{demoName ? "Historical best track" : "GDACS reported track"}</li>
+                  <li><i className="forecast" />{fc.f.source === "trained-sequence-model" ? "Experimental model" : "Motion extrapolation"}</li>
+                  {actualTrack.length > 1 && <li><i className="actual" />Later best-track fixes</li>}
+                  <li><i className="cone" />Uncalibrated error radius</li>
+                </ul>
+              )}
+              {/* Hidden during a hindcast: the map is showing a historical storm, so a
+                  card describing a different, live one belongs to a different picture. */}
+              {sel && !demoName && !archive && (
+                <div className="storm" aria-live="polite">
+                  <div className="s-head"><b>{recordLabel}: {sel.name}</b><span className="alert" style={{ background: ALERT_COLOR[sel.alert] ?? "var(--mute)" }}>{ALERT_TEXT[sel.alert] ?? sel.alert}</span></div>
+                  <dl>
+                    <dt>Location</dt><dd>{sel.nio ? "Bay of Bengal / Arabian Sea" : "Outside the North Indian Ocean"}</dd>
+                    <dt>Wind</dt><dd>{sel.windKt != null ? `${sel.windKt} kt (${kmh(sel.windSource?.kt ?? sel.windKt)} km/h)` : "not reported"}</dd>
+                    <dt>Position</dt><dd>{Math.abs(sel.lat).toFixed(1)}°{sel.lat >= 0 ? "N" : "S"} {Math.abs(sel.lon).toFixed(1)}°{sel.lon >= 0 ? "E" : "W"}</dd>
+                    <dt>Event start</dt><dd>{when(sel.from)}</dd>
+                    <dt>Record modified</dt><dd>{when(sel.updated)}</dd>
+                  </dl>
+                  <div className="s-act"><button onClick={() => fly([sel.lat, sel.lon], 6)}>Fly to storm</button>{sel.url && <a href={sel.url} target="_blank" rel="noreferrer">GDACS report</a>}</div>
+                </div>
+              )}
+            </div>
+            {(blank || (wanted.kind === "nrt" && nrt === null)) && (
+              <p className="banner" role="status">
+                {wanted.kind === "nrt" && nrt === null ? "The near real-time layer is not answering, so true colour is shown." : "This image is not available yet. Use the timeline to step back."}
+              </p>
+            )}
+            <p className="note">NASA GIBS {variant.layer}. Requested {time}. Acquisition time unknown. Visual context only. {layer.note} Dimmer areas are filled in from the previous day's true colour. Click the map once to zoom with the scroll wheel.</p>
+          </Card>
+
+          {!archive && <div className="rail">
+            <Card id="alerts" title="Storm alerts" icon="bell" i={2} aside={<span className="pill">{feed?.currentCount != null ? feed.currentCount + " active" : "Current count unknown"}</span>}>
+              <div className="tools">
+                <button onClick={() => reload(v => v+1)}>Refresh feed</button>
+                <input type="search" placeholder="Filter storms" aria-label="Filter storms" value={filter} onChange={e => searchStorms(e.target.value)}/>
+                <label><input type="checkbox" checked={local} onChange={e => restrict(e.target.checked)}/> Near India only</label>
+              </div>
+              <p role="status">{status}</p>
+              {route === "storm" && selectedId && !sel && <p>Requested storm unavailable. Select another report.</p>}
+              {!matches.length && all.length > 0 && <p>No matching reports.</p>}
+              {feed?.lastKnown && <p className="note">Provider-reported GDACS events. Observation time unknown. Retrieved {feed.lastSuccess}. Alert colours indicate humanitarian impact. Wind averaging period unknown. Retrieval age measures feed access only.</p>}
+              <ul className="alerts">
+                {matches.map((c) => (
+                  <li key={c.id}>
+                    <button onClick={() => pick(c)} aria-pressed={sel?.id === c.id}>
+                      <i style={{ background: ALERT_COLOR[c.alert] ?? "var(--mute)" }} />
+                      <span><b>{recordLabel}: {c.name}</b><small>{ALERT_TEXT[c.alert] ?? c.alert}{c.windKt != null ? `, ${c.windKt} kt` : ", wind unknown"}{c.nio ? ", near India" : ", other basin"}</small><small>Updated {when(c.updated)}</small></span>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+              {sel && !demoName && <p className="note">Selected track · {fixes.length ? fixes.length + " reported fixes" : "Unknown"}<br/>
+                {route !== "storm" && <a href={"?view=storm&storm=" + encodeURIComponent(sel.id)}>Inspect selected storm →</a>}</p>}
+              {feed?.ok && <p className="note">Source: {feed.source}. {feed.stale ? "Last successful update. " : ""}Colours are GDACS humanitarian levels, not IMD categories.</p>}
+            </Card>
+
+            {route === "storm" && sel && !demoName && <section className="work"><h2>{recordLabel} · {sel.name}</h2>
+              <p>GDACS · {sel.windKt == null ? "Wind unknown" : sel.windKt + " kt"} · Averaging period unknown</p>
+              <h3>Reported track</h3>
+              {!fixes.length && <p>Track fixes unavailable.</p>}
+              <ol>{fixes.map((fix,i) => <li key={i}>{when(fix.time)} · {fix.lat}°, {fix.lon}°</li>)}</ol>
+            </section>}
+            {(overview || route === "monitoring") && <Card id="weather" title="Current conditions" icon="temp" i={3} aside={
+              <select value={city} onChange={(e) => setCity(e.target.value)} aria-label="City">{CITIES.map((c) => <option key={c[0]}>{c[0]}</option>)}</select>}>
+              {wx.s === "loading" && <p className="muted">Loading weather…</p>}
+              {wx.s === "err" && <p className="warn">The weather service could not be reached. <small>Reason: {wx.msg}</small></p>}
+              {w && (
+                <>
+                  <div className="now"><b>{Math.round(w.temp)}°C</b>
+                    <ul><li>Humidity {Math.round(w.humidity)}%</li><li>Pressure {Math.round(w.pressure)} hPa</li><li>Wind {Math.round(w.windKmh)} km/h from {COMPASS[Math.round(w.windDir / 45) % 8]}</li><li>Gusts {Math.round(w.gustKmh)} km/h</li></ul></div>
+                  <h3>Pressure, 48 hours</h3>
+                  <PressureChart series={w.series} nowIndex={w.nowIndex} />
+                  {w.tendency3h !== null && (
+                    <p className={`tend ${w.tendency3h <= -3 ? "fast" : ""}`}>
+                      {Math.abs(w.tendency3h).toFixed(1)} hPa {w.tendency3h < 0 ? "fall" : "rise"} in the last 3 hours.
+                      {w.tendency3h <= -3 && " A fall this fast can mean a storm or front is approaching. Check official bulletins."}
+                    </p>
+                  )}
+                  <p className="note">Weather data by <a href="https://open-meteo.com/" target="_blank" rel="noreferrer">Open-Meteo.com</a>, model values at {city}, valid {w.time}. Surface pressure at the city. Retrieved {w.provenance.retrievedAt ?? "unknown"}.</p>
+                </>
+              )}
+            </Card>}
+          </div>}
+
+          <div className="bottom">
+            {!focused && route !== "monitoring" && trajectoryPanel}
             <Card id="timeline" title="Timeline playback" icon="clock" i={4}>
               <div className="tl">
                 <button className="round" onClick={() => setPlaying((p) => !p)} aria-label={playing ? "Pause" : "Play"}><Icon name={playing ? "pause" : "play"} size={18} /></button>
@@ -524,7 +569,7 @@ export function App() {
               <p className="note">{isNrt ? "Each step is 10 minutes." : "Each step is one day."} Frames load as they play, so the first loop can be slow.</p>
             </Card>
 
-            <Card title="Live indicators" icon="dash" i={5}>
+            {overview && <><Card title="Live indicators" icon="dash" i={5}>
               <div className="gauges">
                 <Gauge value={strongest?.windKt ?? null} max={180} text={strongest?.windKt != null ? String(strongest.windKt) : "–"} label={recordLabel + " strongest wind"} caption="knots, scale to 180" color="var(--blue)" />
                 <Gauge value={feed?.lastKnown ? nioList.length : null} max={5} text={feed?.lastKnown ? String(nioList.length) : "—"} label="Near India" caption={recordLabel + " events"} color="var(--orange)" />
@@ -541,18 +586,19 @@ export function App() {
                   ))}
                 </ul>
               )}
-            </Card>
+            </Card></>}
           </div>
-        </div>
+        </div>}
+        {(overview || ["research","status","forecast"].includes(route)) && <ServicePanel services={services} feed={feed} replay={!!demoSet}/>}
 
-        <section id="research" className="about">
+        {(overview || route === "research" || route === "forecast") && <section id="research" className="about">
           <Reveal><h2>The research</h2>
             <p>CycloneSense joins NOAA IBTrACS storm records with NASA MODIS satellite chips and keeps all observations from each storm in one split. Model A is an experimental infrared wind estimator. Archived errors describe past evaluations only. This research estimate is not an official intensity advisory.</p></Reveal>
           <Reveal delay={80}><WindEstimator /></Reveal>
           <Reveal delay={120}><h2 id="safety">Official warnings come first</h2>
             <p>CycloneSense is a research project, not a warning system. For warnings and evacuation advice, follow the India Meteorological Department and your state disaster authority.</p>
             <p><a href="https://mausam.imd.gov.in/" target="_blank" rel="noreferrer">IMD weather and cyclone bulletins</a></p></Reveal>
-        </section>
+        </section>}
         <footer className="credits">Imagery: NASA GIBS / EOSDIS, JMA Himawari. Cyclone positions: GDACS. Weather: Open-Meteo.com (CC BY 4.0). Coastlines: Natural Earth.</footer>
       </main>
     </div>

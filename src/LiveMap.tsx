@@ -97,7 +97,7 @@ export function LiveMap({ layer, variant, under, time, opacity, showCoast, showL
   op.current = opacity;
 
   useEffect(() => {
-    const m = L.map(el.current!, { center: [20, 128], zoom: 3, minZoom: 3, maxZoom: 10, worldCopyJump: true, scrollWheelZoom: false, zoomControl: false });
+    const m = L.map(el.current!, { center: [17, 82], zoom: 4, minZoom: 3, maxZoom: 10, worldCopyJump: true, scrollWheelZoom: false, zoomControl: false });
     L.control.zoom({ position: "bottomright" }).addTo(m);
     // The page scrolls, so wheel-zoom only switches on after a click and off again when the pointer leaves.
     m.on("click", () => m.scrollWheelZoom.enable());
@@ -114,7 +114,9 @@ export function LiveMap({ layer, variant, under, time, opacity, showCoast, showL
     trajectory.current = L.layerGroup().addTo(m);
     markers.current = L.layerGroup().addTo(m);
     map.current = m;
-    return () => { m.remove(); map.current = null; };
+    const resize = new ResizeObserver(() => m.invalidateSize());
+    resize.observe(el.current!);
+    return () => { resize.disconnect(); m.remove(); map.current = null; };
   }, []);
 
   const toggle = (g: L.Layer | null, on: boolean) => {
