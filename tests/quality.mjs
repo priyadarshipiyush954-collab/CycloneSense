@@ -25,6 +25,20 @@ async function components(page, scenario) {
   } else if (scenario === "unavailable") {
     await page.getByText("Current count unknown", { exact: true }).waitFor();
     assert.doesNotMatch(await page.locator("body").innerText(), /\b0 active\b/);
+    // Exercise the real polling interval without a reload or ten minutes of wall time.
+    for (const [state, message] of [
+      ["confirmed-empty", "0 active storms in"],
+      ["failed-after-zero", "Refresh failed."],
+      ["healthy", "1 active storms in"],
+    ]) {
+      select(state);
+      await page.clock.fastForward(600_001);
+      await page.getByText(message).first().waitFor();
+      if (state === "failed-after-zero") {
+        assert.doesNotMatch(await page.locator("body").innerText(), /\b0 active\b/);
+        await page.getByText("Current count unknown", { exact: true }).waitFor();
+      }
+    }
   } else if (scenario === "replay") {
     await page.getByRole("combobox", { name: "Historical replay start" }).waitFor();
     assert.match(await page.locator("body").innerText(), /Motion extrapolation/);
@@ -107,6 +121,7 @@ try {
     page.setDefaultTimeout(7000);
     await page.route("**/*", route => route.request().url().startsWith(origin + "/") ? route.continue() : route.abort());
     if (mode === "axe" || mode === "bad-button") await page.addInitScript({ path: axe });
+    if (mode === "components" && scenario === "unavailable") await page.clock.install({ time: Date.now() - 1_200_000 });
     await page.goto(origin);
     if (mode === "bad-assertion") assert.equal(await page.getByRole("main").count(), 2, "component-control");
     await page.getByText("Model A weights are missing.", { exact: true }).waitFor();

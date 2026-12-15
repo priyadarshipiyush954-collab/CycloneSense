@@ -2,6 +2,7 @@
   "git": {
     "deploymentEnabled": {
       "feat/stage-2-5-4-reproducible-runtime": false,
+      "feat/batch-01-foundation-enterprise-frontend": false,
       "feat/stage-2-5-5-frontend-quality": false
     }
   },
