@@ -57,7 +57,7 @@ def upgrade():
     sql(f"""CREATE TABLE data_sources ({ID}, code text UNIQUE NOT NULL, provider text NOT NULL, product text NOT NULL,
         scope text NOT NULL, classification text NOT NULL, method text NOT NULL, schema_name text NOT NULL,
         data_types text NOT NULL, ttl_minutes int CHECK(ttl_minutes>0), rights text NOT NULL DEFAULT 'pending',
-        authorization text NOT NULL DEFAULT 'pending', eligible boolean NOT NULL DEFAULT false)""")
+        authorization_status text NOT NULL DEFAULT 'pending', eligible boolean NOT NULL DEFAULT false)""")
     source = "source_id uuid NOT NULL REFERENCES data_sources"
     sql(f"""CREATE TABLE source_snapshots ({ID}, {source}, checksum char(64) NOT NULL, content_type text NOT NULL,
         received_at timestamptz NOT NULL, UNIQUE(source_id,checksum), UNIQUE(source_id,id))""")

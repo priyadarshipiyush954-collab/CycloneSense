@@ -24,7 +24,7 @@ docker compose run --rm migrate
 docker compose run --rm migrate
 docker compose up -d --wait web enterprise
 docker compose exec -T enterprise python -c 'import os; assert os.getuid()!=0'
-python -m pytest -q tests/enterprise --tb=short
+python -m pytest -q tests/enterprise/check_*.py --tb=short
 node tests/enterprise/browser.mjs create
 docker compose restart enterprise
 docker compose up -d --wait enterprise
