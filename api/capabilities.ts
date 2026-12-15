@@ -1,7 +1,8 @@
+import type { FunctionResponse } from "../server/functionResponse.js";
 import { release } from "../server/release";
 
 // Separate functions cannot attest to another process's loaded model state.
-export default function handler(_req: unknown, res: any) {
+export default function handler(_req: unknown, res: FunctionResponse) {
   res.setHeader("Cache-Control", "no-store");
   const capabilities = ["image_wind_regression", "trajectory_sequence", "trajectory_extrapolation",
     "image_morphology_heuristic", "synthetic_demonstration"].map(id => {

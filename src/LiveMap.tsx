@@ -13,7 +13,7 @@ export const PLACES: [string, number, number, "city" | "sea"][] = [
   ["Karachi", 24.86, 67.01, "city"], ["Muscat", 23.59, 58.41, "city"], ["Yangon", 16.84, 96.15, "city"], ["Port Blair", 11.62, 92.73, "city"],
 ];
 // VIIRS JPEG tiles paint no-data areas opaque black. Redraw them on a canvas with black made transparent so the layer below shows through.
-const KeyedTiles = (L.TileLayer as any).extend({
+class KeyedTiles extends L.TileLayer {
   createTile(this: L.TileLayer, coords: L.Coords, done: L.DoneCallback) {
     const tile = document.createElement("canvas");
     const img = new Image();
@@ -42,8 +42,8 @@ const KeyedTiles = (L.TileLayer as any).extend({
     img.onerror = () => done(new Error("tile failed"), tile);
     img.src = this.getTileUrl(coords);
     return tile;
-  },
-});
+  }
+}
 const tiles = (x: Variant, time: string, opts: L.TileLayerOptions): L.TileLayer =>
   new (x.key ? KeyedTiles : L.TileLayer)(tileUrl(x, time), { maxNativeZoom: x.maxNative, maxZoom: 10, updateWhenZooming: false, ...opts });
 
@@ -129,8 +129,8 @@ export function LiveMap({ layer, variant, under, time, opacity, showCoast, showL
     coast.current?.setStyle({ color: layer.coast });
     toggle(coast.current, showCoast);
     return () => clearInterval(t);
-  }, [layer, showCoast]); // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(() => toggle(labels.current, showLabels), [showLabels]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [layer, showCoast]);
+  useEffect(() => toggle(labels.current, showLabels), [showLabels]);
   useEffect(() => { sat.current?.setOpacity(opacity); }, [opacity]);
 
   useEffect(() => {
@@ -167,6 +167,7 @@ export function LiveMap({ layer, variant, under, time, opacity, showCoast, showL
       }).on("click", () => onSelect(c.id)).addTo(markers.current!);
       const name = document.createElement("span"); // textContent, so a feed name can never inject HTML
       name.textContent = markerLabel + ": " + c.name;
+      mk.getElement()?.setAttribute("aria-label", name.textContent);
       mk.bindTooltip(name, { permanent: true, direction: "right", offset: [14, 0] });
     }
   }, [cyclones, markerLabel, selectedId, showStorms, onSelect]);

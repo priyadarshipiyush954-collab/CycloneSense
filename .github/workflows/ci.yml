@@ -28,10 +28,10 @@ jobs:
           node -e 'if (require("./package.json").engines.node !== process.versions.node.split(".")[0]+".x") process.exit(1)'
           npm ci --ignore-scripts --no-audit --no-fund
           git diff --exit-code -- package-lock.json
-          npm run test:web
-          npm run typecheck
-          npm run build
-          CHROMIUM_BIN=$(command -v google-chrome) node tests/feedBrowserSmoke.mjs
+          npm ls --all > /dev/null
+          export CHROMIUM_BIN=$(command -v google-chrome)
+          npm run quality
+          test "$(find docs/enterprise/stage-02-5-foundation/2.5.5-frontend-quality -name '*.md' -size +0c | wc -l)" = 10
           test "$(find docs/enterprise/stage-02-5-foundation/2.5.4-reproducible-runtime -name '*.md' -size +0c | wc -l)" = 10
       - uses: actions/upload-artifact@v7
         with:

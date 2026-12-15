@@ -1,4 +1,5 @@
 // Current conditions + 48 h surface-pressure series for a point, from Open-Meteo (keyless, CC BY 4.0).
+import { record } from "../shared/record";
 import { provenance, utcStamp, type Provenance } from "../shared/provenance";
 export interface Weather {
   provenance: Provenance;
@@ -19,16 +20,21 @@ const num = (x: unknown, what: string) => {
   return x;
 };
 
-export function parseWeather(j: any, retrievedAt: string | null = null): Weather {
-  const c = j?.current;
-  const h = j?.hourly;
+export function parseWeather(j: unknown, retrievedAt: string | null = null): Weather {
+  const c = record(record(j).current);
+  const h = record(record(j).hourly);
+  const humidity = num(c.relative_humidity_2m, "humidity");
+  const direction = num(c.wind_direction_10m, "wind direction");
+  const pressure = num(c.surface_pressure, "pressure");
+  const windKmh = num(c.wind_speed_10m, "wind");
+  const gustKmh = num(c.wind_gusts_10m, "gusts");
   if (!c || !Array.isArray(h?.time) || !Array.isArray(h?.surface_pressure)) throw new Error("unexpected weather response");
   const hour = String(c.time).slice(0, 13) + ":00";
   const idx = h.time.indexOf(hour);
   const time = utcStamp(c.time);
-  if (!time || idx < 0 || h.time.length !== h.surface_pressure.length || c.relative_humidity_2m < 0
-    || c.relative_humidity_2m > 100 || c.wind_direction_10m < 0 || c.wind_direction_10m > 360
-    || c.surface_pressure <= 0 || c.wind_speed_10m < 0 || c.wind_gusts_10m < 0)
+  if (!time || idx < 0 || h.time.length !== h.surface_pressure.length || humidity < 0
+    || humidity > 100 || direction < 0 || direction > 360
+    || pressure <= 0 || windKmh < 0 || gustKmh < 0)
     throw new Error("Invalid weather data");
   const series: number[] = h.surface_pressure.map((p: unknown) => (typeof p === "number" ? p : NaN));
   const nowIndex = idx >= 0 ? idx : Math.min(24, series.length - 1);
@@ -38,11 +44,7 @@ export function parseWeather(j: any, retrievedAt: string | null = null): Weather
     provenance: provenance("provider_reported", "Open-Meteo", "forecast", "Modelled point weather",
       ["Surface pressure at the requested location."], { validAt: time, retrievedAt, units: { wind: "km/h", pressure: "hPa", temperature: "degC", humidity: "%", direction: "degrees" } }),
     temp: num(c.temperature_2m, "temperature"),
-    humidity: num(c.relative_humidity_2m, "humidity"),
-    pressure: num(c.surface_pressure, "pressure"),
-    windKmh: num(c.wind_speed_10m, "wind"),
-    windDir: num(c.wind_direction_10m, "wind direction"),
-    gustKmh: num(c.wind_gusts_10m, "gusts"),
+    humidity, pressure, windKmh, windDir: direction, gustKmh,
     series,
     nowIndex,
     tendency3h: Number.isFinite(back) && Number.isFinite(now) ? now - back : null,

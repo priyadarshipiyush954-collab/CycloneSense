@@ -13,7 +13,8 @@ function port(server: Server): Promise<number> {
       if (!address || typeof address === "string") return reject(new Error("No test server address"));
       resolve(address.port);
     };
-    server.listening ? ready() : server.once("listening", ready);
+    if (server.listening) ready();
+    else server.once("listening", ready);
   });
 }
 

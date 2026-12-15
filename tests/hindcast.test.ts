@@ -127,7 +127,7 @@ test("provenance is described so an in-sample result cannot be mistaken for skil
 
 test("the committed demo set offers a storm the model never saw", () => {
   const data = JSON.parse(readFileSync("public/demo-storms.json", "utf8"));
-  const held = data.storms.filter((s: any) => s.provenance === "held-out");
+  const held = data.storms.filter((s: { provenance: string }) => s.provenance === "held-out");
   assert.ok(held.length >= 1, "demo set must include a held-out storm");
-  assert.ok(data.storms.some((s: any) => s.provenance === "trained-on"));
+  assert.ok(data.storms.some((s: { provenance: string }) => s.provenance === "trained-on"));
 });

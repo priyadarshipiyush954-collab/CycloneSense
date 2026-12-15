@@ -1,3 +1,4 @@
+import type { FunctionResponse } from "../../server/functionResponse.js";
 // Vercel serverless function: POST /api/predict/wind.
 //
 // Model A is a ResNet-18 and needs PyTorch, which is 534 MB against Vercel's 250 MB
@@ -9,7 +10,7 @@
 
 import { provenance } from "../../shared/provenance.js";
 
-export default async function handler(_req: unknown, res: any) {
+export default async function handler(_req: unknown, res: FunctionResponse) {
   res.status(503).json({
     provenance: provenance("unavailable", "CycloneSense", "image-wind", null, ["Inference unavailable on this deployment."]),
     code: "RUNTIME_UNSUPPORTED",

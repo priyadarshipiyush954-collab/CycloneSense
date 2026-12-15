@@ -66,8 +66,8 @@ export function WindEstimator() {
           if (wind.available === true && wind.artifactVerified === true) setCapability("ready");
         } else if (wind.state === "fixture") {
           if (wind.available === true && wind.method === "synthetic_example") setCapability("fixture");
-        } else if (Object.hasOwn(capabilityText, wind.state)) setCapability(wind.state);
-      }).catch(() => setCapability("unknown"));
+        } else if (typeof wind.state === "string" && Object.hasOwn(capabilityText, wind.state)) setCapability(wind.state);
+      }).catch(() => { if (!controller.signal.aborted) setCapability("unknown"); });
     return () => controller.abort();
   }, []);
   const [file, setFile] = useState<File | null>(null);
@@ -147,6 +147,7 @@ export function WindEstimator() {
           ref={inputRef}
           id="wind-image"
           type="file"
+          disabled={loading}
           accept="image/*"
           onChange={(event) => {
             chooseFile(event.currentTarget.files?.[0]);
@@ -158,6 +159,7 @@ export function WindEstimator() {
           <span>Central pressure <small>optional</small></span>
           <input
             id="wind-pressure"
+            disabled={loading}
             type="number"
             inputMode="decimal"
             min="800"

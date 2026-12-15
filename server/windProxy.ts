@@ -1,3 +1,4 @@
+import { Readable } from "node:stream";
 import type { Application } from "express";
 
 /** Forward multipart wind uploads to FastAPI without buffering the image in Node. */
@@ -22,13 +23,14 @@ export function registerWindPredictionProxy(
       return;
     }
     try {
-      const upstream = await fetch(new URL("/predict/wind", apiBase), {
+      const options: RequestInit & { duplex: "half" } = {
         method: "POST",
         headers: { "content-type": contentType },
-        body: req as any,
+        body: Readable.toWeb(req) as ReadableStream<Uint8Array>,
         duplex: "half",
         signal: AbortSignal.timeout(120_000),
-      } as any);
+      };
+      const upstream = await fetch(new URL("/predict/wind", apiBase), options);
       res.status(upstream.status);
       const responseType = upstream.headers.get("content-type");
       if (responseType) res.setHeader("content-type", responseType);

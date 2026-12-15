@@ -1,0 +1,7 @@
+# Baseline before new rules
+
+Windows x64, Node 24.20.0, npm 12.2.0, TypeScript 7.0.2 and installed Edge 159.0.4402.55. Clean npm.cmd ci --ignore-scripts --no-audit --no-fund installed 176 packages. Git reported no package lock change. npm.cmd run test:web passed 85, typecheck had no errors, build passed without a bundler warning and node tests/feedBrowserSmoke.mjs passed 15. npm.cmd run lint printed a fixed success string. It tested nothing.
+
+index.html mounts src/main.jsx. App owns monitoring, replay, playback, city weather and selection. LiveMap renders Leaflet, WindEstimator handles optional capability and upload, panels supplies cards and charts. shared serves browser and server, server.ts hosts Express, api contains standalone functions. The legacy frontend/src/main.jsx calls an obsolete endpoint and is absent from the active entry graph. No generated dist, dependencies, model research or legacy app is linted as maintained source.
+
+The first ESLint run exited 1 with 116 findings including registration and JSX parser noise. The initial axe sweep had 25 rule/state failures across five pages. At 320 CSS pixels historical replay extended the page to 355. The clipped upload focus selector pointed at the wrong sibling. Visual review also found layers obscuring storm details. See [lint](02_LINT_CONFIGURATION_AND_REMEDIATION.md) and [accessibility](05_ACCESSIBILITY_AND_KEYBOARD_AUDIT.md).

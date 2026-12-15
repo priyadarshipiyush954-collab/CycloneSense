@@ -9,6 +9,30 @@ It is deployed on [⬤CycloneSense](https://cyclonesense.vercel.app)
 > <img width="1900" height="947" alt="image" src="https://github.com/user-attachments/assets/c129437e-22bc-465b-b044-8b6c1e82f254" />
 
 
+## Frontend quality
+
+Use Node 24.20.0 and npm 12.2.0. From the root run npm ci --ignore-scripts --no-audit --no-fund and npm ls --all. Start with npm run dev. The monitoring frontend needs no Python, Docker or model files. The fixtures supply offline network responses to the built application.
+
+PowerShell with installed Edge
+
+~~~powershell
+$env:CHROMIUM_BIN = "C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe"
+npm.cmd run quality
+~~~
+
+Linux with installed Chrome
+
+~~~bash
+export CHROMIUM_BIN="$(command -v google-chrome)"
+npm run quality
+~~~
+
+Run quality before review. It stops on the first failed gate. For focused runs use npm run lint, npm run typecheck, npm run test:web and npm run build. After building, run npm run test:components, npm run test:a11y, npm run test:keyboard, npm run test:browser or npm run test:controls separately. The controls succeed only when each isolated failure is detected. Browser diagnostics include viewport, scenario and failing selectors or assertions. Run the same commands with npm.cmd on Windows.
+
+Fix the reported rule at the source and narrow untrusted types before rendering. Preserve scientific attribution, unknown counts, unavailable services and last-known dates. Only a demonstrated exception with a local reason, scope and regression check should bypass a rule. Record manual accessibility limitations in the [quality ledger](docs/enterprise/stage-02-5-foundation/2.5.5-frontend-quality/05_ACCESSIBILITY_AND_KEYBOARD_AUDIT.md).
+
+Check node -v and npm -v on peer failures. Restore the reviewed lock and use clean installation without forcing peers. Check CHROMIUM_BIN, available disk space and loopback access on startup errors. Use a fresh build if public/demo-storms.json or coast.json is missing. Restore only trusted tracked resources. An unreachable optional API should leave monitoring usable. Inspect the fixture state, contrast and keyboard path before changing a failed assertion. Remove only confirmed disposable project outputs when short of disk space.
+
 ## 1. Website (simple, public)
 
 Light-theme dashboard (v2.0.0; the earlier scroll-story site is tag `v1.0.0`; see CHANGELOG.md). Map of India's
