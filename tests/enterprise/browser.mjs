@@ -12,6 +12,7 @@ try {
     await click("Connect");
     await page.getByRole("button",{name:"Add site"}).waitFor();
   };
+  await page.route("**/api/active-cyclones",r=>r.abort());
   await page.goto("http://127.0.0.1:3000/?view=assets#organization");
   await login();
   const record = page.getByRole("button",{name:"Synthetic restart",exact:true});
@@ -34,5 +35,9 @@ try {
     await page.getByRole("button",{name:"Synthetic revised"}).waitFor({state:"detached"});
     assert.equal(await page.getByRole("alert").count(),0);
   }
+  await page.goto("http://127.0.0.1:3000/?view=status");
+  await page.getByText("Database readiness", {exact:true}).waitFor();
+  await page.locator(".ingestion summary").filter({hasText:"IBTrACS replay subset"}).click();
+  await page.locator(".ingestion dd").filter({hasText:"160"}).first().waitFor();
   console.log(process.argv[2],"browser persistence passed");
 } finally { await browser.close(); }

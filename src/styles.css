@@ -366,3 +366,7 @@ body { font-variant-numeric:tabular-nums; }
 .records { min-width:0; }
 .tools button[aria-pressed=true] { background:var(--blue-soft); color:var(--blue); }
 .tools button:disabled { cursor:default; opacity:.65; }
+
+.ingestion { margin:1rem 0 2rem; }
+.ingestion summary { cursor:pointer; padding:.75rem 0; font-weight:600; }
+.ingestion details { border-bottom:1px solid var(--line); }

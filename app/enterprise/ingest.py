@@ -66,9 +66,9 @@ def publish(conn, params, rows):
             if conn.scalar(text("SELECT 1 FROM observations WHERE storm_id=:storm AND fingerprint=:digest"),args):
                 raise Reject("superseded_revision")
         observation = conn.scalar(text("""INSERT INTO observations
-          (storm_id,snapshot_id,record_key,revision,fingerprint,source_ref,observed_at,issued_at,provider_updated_at,
+          (storm_id,snapshot_id,record_key,revision,fingerprint,source_ref,observed_at,issued_at,provider_updated_at,accepted_at,
            lat,lon,wind_original,wind_unit,averaging,wind_kt,pressure_hpa,pressure_original,pressure_unit,qc)
-          VALUES (:storm,:snapshot,:record,:revision,:digest,:ref,:observed,:issued,:modified,
+          VALUES (:storm,:snapshot,:record,:revision,:digest,:ref,:observed,:issued,:modified,clock_timestamp(),
            :lat,:lon,:original,:unit,:averaging,:kt,:pressure,:pressure,:pressure_unit,:qc)
           ON CONFLICT DO NOTHING RETURNING id"""),dict(args,pressure_unit="hPa" if row["pressure"] is not None else None))
         if observation:

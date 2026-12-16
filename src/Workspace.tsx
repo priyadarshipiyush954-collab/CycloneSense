@@ -76,6 +76,7 @@ export function ServicePanel({services, feed, replay}: {services:ReturnType<type
   ];
   return <section className="work"><h2>System capabilities</h2>
     <dl className="readings">{rows.map(([key,value]) => <div key={key}><dt>{key}</dt><dd>{value}</dd></div>)}</dl>
+    {route === "status" && <IngestionStatus/>}
     <h2>Research runtime</h2>
     {services.models.map(([label,status,method,verified],i) => <div className="model-row" key={label}>
       <strong>{label}</strong><span>{status} {method}</span>{(i === 0 || i === 2) && <small>Artifact · {verified}</small>}
@@ -111,5 +112,39 @@ export function Reports() {
     <div className="tools">{["geojson","bulletin"].map(kind => <button key={kind} onClick={() => void download(kind)}>Download synthetic {kind}</button>)}</div>
     <p role="status">{message}</p><h2>Delivery unavailable</h2>
     <p>Alert delivery and enterprise reports await Stage 9. No emails, texts or alerts are sent.</p>
+  </section>;
+}
+
+
+function IngestionStatus() {
+  const [sources, setSources] = useState<Info[]>();
+  const [attempt, retry] = useState(0);
+  useEffect(() => {
+    let active = true;
+    setSources(undefined);
+    enterprise("/feed-health").then(data => {
+      if (!Array.isArray(data) || !data.every(s => typeof s?.code === "string" &&
+        typeof s.provider === "string" && typeof s.product === "string" &&
+        ["healthy","degraded","stale","unavailable","unknown"].includes(s.state))) throw new Error();
+      if (active) setSources(data.map(object));
+    }).catch(() => { if (active) setSources([]); });
+    return () => {active=false;};
+  }, [attempt]);
+  const display = (value: unknown) => typeof value === "string" || typeof value === "number" ? value : "Unknown";
+  return <section className="ingestion">
+    <h2>Data ingestion</h2>
+    <p>Manual imports are independent of live monitoring. Historical and synthetic records cannot establish current activity.</p>
+    <div className="tools"><button onClick={() => retry(v => v+1)}>Refresh source status</button></div>
+    {!sources ? <p role="status">Loading source status…</p> :
+      !sources.length ? <p role="status">Ingestion status unavailable.</p> :
+      sources.map(s => <details key={String(s.code)}>
+        <summary>{display(s.provider)} · {display(s.product)} · {display(s.state)}</summary>
+        <dl className="readings">
+          {Object.entries({scope:"Coverage",classification:"Source class",authorization_status:"Authorization",
+            rights:"Data rights",last_attempt:"Last attempt",last_success:"Last success",accepted:"Accepted",
+            rejected:"Rejected",snapshot_id:"Accepted snapshot",deadline:"Freshness deadline",failure:"Failure reason"})
+            .map(([key,label]) => <div key={key}><dt>{label}</dt><dd>{key==="failure" && s.failure===null && typeof s.last_attempt==="string" ? "None reported" : display(s[key])}</dd></div>)}
+        </dl>
+      </details>)}
   </section>;
 }

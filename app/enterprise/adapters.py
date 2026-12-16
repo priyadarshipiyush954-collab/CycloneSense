@@ -99,6 +99,8 @@ def gdacs(data):
         props,geo = feature["properties"],feature["geometry"]
         if feature["type"]!="Feature" or props["eventtype"]!="TC":
             raise Reject("invalid_feature")
+        if not isinstance(geo.get("coordinates"),list):
+            raise Reject("invalid_geometry")
         if geo["type"]!="Point" or props.get("Class","Point_Centroid")!="Point_Centroid":
             if geo["type"] not in ("Point","LineString","MultiLineString","Polygon","MultiPolygon"):
                 raise Reject("invalid_geometry")

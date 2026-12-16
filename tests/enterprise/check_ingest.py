@@ -15,7 +15,8 @@ from app.enterprise import ingest
 
 DB = create_engine(os.environ["INGESTION_URL"])
 BASE = "http://127.0.0.1:8100/api/v1"
-RAW = Path("tests/enterprise/gdacs.json").read_bytes()
+# Reserve event 100 for the CLI smoke test that runs after this suite.
+RAW = Path("tests/enterprise/gdacs.json").read_bytes().replace(b'"eventid":100', b'"eventid":101')
 CODE = "gdacs-demo"
 
 
@@ -47,7 +48,7 @@ def test_transport():
 
 @pytest.mark.parametrize("raw",[b"{",b"{}",b"x"*(MAX+1),fixture(datemodified="bad"),
     RAW.replace(b"[88,17]",b"[188,17]"),RAW.replace(b"[88,17]",b"[88,NaN]"),
-    RAW.replace(b"[88,17]",b"[Infinity,17]"),fixture(severitydata={"severity":301,"severityunit":"kt"})])
+    RAW.replace(b"[88,17]",b"[Infinity,17]"),fixture(severitydata={"severity":301,"severityunit":"kt"})],ids=["json","schema","size","time","position","nan","infinity","wind"])
 def test_rejection(raw):
     with pytest.raises(Reject):
         normalize(CODE,raw)
@@ -115,7 +116,7 @@ def test_publication(tmp_path,monkeypatch):
     monkeypatch.setattr(ingest,"publish",broken)
     assert submit(fixture(episodeid=3,datemodified="2026-01-03T12:00:00Z"))["failure"]=="publication_error"
     with DB.connect() as conn:
-        assert conn.scalar(text("SELECT count(*) FROM observations o JOIN storms s ON s.id=o.storm_id WHERE external_id='100'"))==2
+        assert conn.scalar(text("SELECT count(*) FROM observations o JOIN storms s ON s.id=o.storm_id WHERE external_id='101'"))==2
     assert status()["snapshot_id"]==accepted["snapshot_id"]
     monkeypatch.setattr(ingest,"publish",original)
     assert submit(correction)["failure"] is None
