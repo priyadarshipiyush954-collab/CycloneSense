@@ -1,0 +1,1 @@
+{"type":"FeatureCollection","features":[{"type":"Feature","geometry":{"type":"Point","coordinates":[88,17]},"properties":{"eventid":100,"episodeid":1,"eventtype":"TC","eventname":"Synthetic storm","Class":"Point_Centroid","iscurrent":true,"datemodified":"2026-01-01T12:00:00Z","severitydata":{"severity":92.6,"severityunit":"km/h"}}}]}

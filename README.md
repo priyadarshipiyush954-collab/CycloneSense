@@ -9,6 +9,12 @@ It is deployed on [⬤CycloneSense](https://cyclonesense.vercel.app)
 > <img width="1900" height="947" alt="image" src="https://github.com/user-attachments/assets/c129437e-22bc-465b-b044-8b6c1e82f254" />
 
 
+## Enterprise API and persistent assets
+
+Use the [isolated Compose setup](docs/enterprise/batch-02-backend-data-engineering/03_RUNTIME_AND_LOCAL_DEVELOPMENT.md) with three independent random passwords and the enterprise overlay. Start PostgreSQL, run `docker compose run --rm migrate` explicitly, then start web and enterprise. Open `/?view=assets#organization` for authenticated records or the separate synthetic demo. Private routes require issuer, audience, RSA verification key and existing membership.
+
+Run `docker compose run --rm importer run --source ibtracs` for the pinned subset and `docker compose run --rm importer status` for retrieval history. See [source boundaries](docs/enterprise/batch-02-backend-data-engineering/02_DATA_INGESTION_AND_PROVENANCE.md). The enterprise job runs `bash scripts/check_enterprise.sh` only in disposable GitHub Actions infrastructure. Use `npm run quality` with CHROMIUM_BIN set for browser and frontend regressions.
+
 ## Frontend quality
 
 Use Node 24.20.0 and npm 12.2.0. From the root run npm ci --ignore-scripts --no-audit --no-fund and npm ls --all. Start with npm run dev. The monitoring frontend needs no Python, Docker or model files. The fixtures supply offline network responses to the built application.

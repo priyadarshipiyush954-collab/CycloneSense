@@ -1,0 +1,8 @@
+fastapi==0.143.2
+pydantic==2.14.1
+uvicorn==0.54.0
+sqlalchemy>=2.0,<2.1
+alembic>=1.16,<2
+psycopg[binary]>=3.2,<4
+pyjwt[crypto]>=2.10,<3
+httpx==0.29.0

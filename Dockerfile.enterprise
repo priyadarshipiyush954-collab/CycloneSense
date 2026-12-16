@@ -1,0 +1,12 @@
+FROM python:3.12.14-slim-bookworm@sha256:392307d22300de8b5986851a12d9176dfc0fc073e65bf6523ebd7dcbeb23564e
+WORKDIR /srv
+ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
+COPY requirements/locks/enterprise-linux.txt .
+RUN pip install --no-cache-dir --require-hashes --only-binary=:all: -r enterprise-linux.txt && pip check
+COPY alembic.ini .
+COPY migrations migrations
+COPY app/__init__.py app/
+COPY app/enterprise app/enterprise
+RUN mkdir /snapshots && chown 10001:10001 /snapshots
+USER 10001:10001
+CMD ["uvicorn","app.enterprise.api:app","--host","0.0.0.0","--port","8100","--no-access-log"]
