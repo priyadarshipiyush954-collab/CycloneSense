@@ -41,5 +41,19 @@ services:
       IMPORT_PASSWORD: ${IMPORT_PASSWORD:?required}
     depends_on:
       postgres: {condition: service_healthy}
+  importer:
+    build: *build
+    profiles: [tools]
+    entrypoint: ["python","-m","app.enterprise.ingest"]
+    environment:
+      INGESTION_URL: postgresql+psycopg://cyclone_import:${IMPORT_PASSWORD}@postgres/cyclone
+      SNAPSHOT_DIR: /snapshots/raw
+    volumes:
+      - snapshots:/snapshots
+      - ./public/demo-storms.json:/srv/public/demo-storms.json:ro
+      - ./tests/enterprise/gdacs.json:/srv/gdacs.json:ro
+    depends_on:
+      postgres: {condition: service_healthy}
 volumes:
+  snapshots:
   pgdata:

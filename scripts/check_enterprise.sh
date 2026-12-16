@@ -25,6 +25,9 @@ docker compose run --rm migrate
 docker compose up -d --wait web enterprise
 docker compose exec -T enterprise python -c 'import os; assert os.getuid()!=0'
 python -m pytest -q tests/enterprise/check_*.py --tb=short
+docker compose run --rm importer run --source ibtracs
+docker compose run --rm importer run --source gdacs-demo --input gdacs.json
+docker compose run --rm importer status
 node tests/enterprise/browser.mjs create
 docker compose restart enterprise
 docker compose up -d --wait enterprise

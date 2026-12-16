@@ -6,6 +6,7 @@ from typing import Annotated, Literal
 from uuid import UUID, uuid4
 
 import jwt
+from . import catalog
 from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request, Response
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
@@ -257,7 +258,7 @@ def health() -> dict[str,bool]:
 
 @app.get(prefix+"/ready")
 def ready(conn=DB) -> dict[str,bool]:
-    if not conn.scalar(text("SELECT version_num FROM alembic_version")):
+    if conn.scalar(text("SELECT version_num FROM alembic_version")) != "002":
         raise HTTPException(503,"migration_required")
     return {"database":True}
 
@@ -265,3 +266,34 @@ def ready(conn=DB) -> dict[str,bool]:
 @app.get(prefix+"/capabilities")
 def capabilities() -> dict[str,bool]:
     return {"identityConfigured":all(config()),"databaseConfigured":engine is not None}
+
+
+@app.get(prefix+"/sources")
+def sources(conn=DB) -> list[catalog.Source]:
+    return conn.execute(text("SELECT * FROM data_sources ORDER BY code")).mappings().all()
+
+
+@app.get(prefix+"/feed-health")
+def feed_health(conn=DB) -> list[catalog.Health]:
+    return catalog.health(conn)
+
+
+@app.get(prefix+"/storms")
+def storms(limit: Limit=25, offset: Offset=0, ctx=T, conn=DB) -> list[catalog.Storm]:
+    return conn.execute(text(catalog.STORMS+" ORDER BY t.id LIMIT :n OFFSET :offset"),
+                        dict(n=limit,offset=offset)).mappings().all()
+
+
+@app.get(prefix+"/storms/{id}")
+def detail(id: UUID,ctx=T,conn=DB) -> catalog.Storm:
+    return catalog.storm(conn,id)
+
+
+@app.get(prefix+"/storms/{id}/observations")
+def observations(id: UUID,limit: Limit=25,offset: Offset=0,ctx=T,conn=DB) -> list[catalog.Observation]:
+    return catalog.records(conn,id,limit,offset,"observations")
+
+
+@app.get(prefix+"/storms/{id}/forecasts")
+def forecasts(id: UUID,limit: Limit=25,offset: Offset=0,ctx=T,conn=DB) -> list[catalog.Forecast]:
+    return catalog.records(conn,id,limit,offset,"forecasts")
