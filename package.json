@@ -21,7 +21,7 @@
     "test:web": "tsx --test tests/contracts.test.mjs tests/provenance.test.ts tests/cycloneFeed.test.ts tests/gdacs.test.ts tests/weather.test.ts tests/windProxy.test.ts tests/trajectoryProxy.test.ts tests/trajectory.test.ts tests/hindcast.test.ts"
   },
   "dependencies": {
-    "@fontsource-variable/bricolage-grotesque": "^5.3.0",
+    "@fontsource-variable/bricolage-grotesque": "^5.3.2",
     "express": "^4.21.2",
     "leaflet": "^1.9.4",
     "react": "^19.0.0",
