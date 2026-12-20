@@ -6,7 +6,7 @@ from typing import Annotated, Literal
 from uuid import UUID, uuid4
 
 import jwt
-from . import catalog, predictions
+from . import catalog, predictions, spatial
 from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request, Response
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
@@ -258,7 +258,7 @@ def health() -> dict[str,bool]:
 
 @app.get(prefix+"/ready")
 def ready(conn=DB) -> dict[str,bool]:
-    if conn.scalar(text("SELECT version_num FROM alembic_version")) != "003":
+    if conn.scalar(text("SELECT version_num FROM alembic_version")) != "004":
         raise HTTPException(503,"migration_required")
     return {"database":True}
 
@@ -330,3 +330,35 @@ def prediction(id: UUID,ctx=T,conn=DB) -> dict:
 def prediction_list(limit: Limit=25,offset: Offset=0,ctx=T,conn=DB) -> list[dict]:
     return [dict(r) for r in conn.execute(text("""SELECT * FROM model_predictions WHERE org_id=:org
       ORDER BY generated_at DESC,id LIMIT :n OFFSET :offset"""),dict(ctx,n=limit,offset=offset)).mappings()]
+
+
+@app.post(prefix+"/assessments",status_code=201)
+def assess(body: spatial.Screen,ctx=T,conn=DB) -> dict:
+    return spatial.assess(conn,ctx,body)
+
+
+@app.get(prefix+"/assessments")
+def assessments(limit: Limit=25,offset: Offset=0,ctx=T,conn=DB) -> list[dict]:
+    return spatial.history(conn,ctx,limit,offset)
+
+
+@app.get(prefix+"/assessments/{id}")
+def assessment(id: UUID,ctx=T,conn=DB) -> dict:
+    return spatial.history(conn,ctx,1,0,id=id)[0]
+
+
+@app.get(prefix+"/assets/{id}/assessments")
+def site_history(id: UUID,limit: Limit=25,offset: Offset=0,ctx=T,conn=DB) -> list[dict]:
+    return spatial.history(conn,ctx,limit,offset,asset=id)
+
+
+@app.get(prefix+"/storms/{id}/nearby-assets")
+def nearby(id: UUID,kind: Literal["current","historical","prediction"]="historical",
+           prediction_id: UUID | None=None,radius_km: float=Query(250,ge=1,le=2000,allow_inf_nan=False),
+           limit: Limit=25,offset: Offset=0,ctx=T,conn=DB) -> dict:
+    return spatial.nearby(conn,ctx,id,kind,prediction_id,radius_km,limit,offset)
+
+
+@app.get(prefix+"/hazard-layers")
+def layers(ctx=T) -> dict:
+    return {"status":"unavailable","eligible":False,"layers":[]}
