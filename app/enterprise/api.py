@@ -6,7 +6,7 @@ from typing import Annotated, Literal
 from uuid import UUID, uuid4
 
 import jwt
-from . import catalog
+from . import catalog, predictions
 from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request, Response
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
@@ -258,7 +258,7 @@ def health() -> dict[str,bool]:
 
 @app.get(prefix+"/ready")
 def ready(conn=DB) -> dict[str,bool]:
-    if conn.scalar(text("SELECT version_num FROM alembic_version")) != "002":
+    if conn.scalar(text("SELECT version_num FROM alembic_version")) != "003":
         raise HTTPException(503,"migration_required")
     return {"database":True}
 
@@ -297,3 +297,36 @@ def observations(id: UUID,limit: Limit=25,offset: Offset=0,ctx=T,conn=DB) -> lis
 @app.get(prefix+"/storms/{id}/forecasts")
 def forecasts(id: UUID,limit: Limit=25,offset: Offset=0,ctx=T,conn=DB) -> list[catalog.Forecast]:
     return catalog.records(conn,id,limit,offset,"forecasts")
+
+
+@app.get(prefix+"/models")
+def registry(conn=DB) -> list[dict]:
+    return [dict(r) for r in conn.execute(text("SELECT * FROM model_versions ORDER BY code")).mappings()]
+
+
+@app.get(prefix+"/models/{id}")
+def model(id: UUID,conn=DB) -> dict:
+    return predictions.one(conn,"model_versions",id)
+
+
+@app.get(prefix+"/models/{id}/evaluations")
+def evaluations(id: UUID,limit: Limit=10,offset: Offset=0,conn=DB) -> list[dict]:
+    model(id,conn)
+    return [dict(r) for r in conn.execute(text("""SELECT * FROM model_evaluations WHERE version_id=:id
+        ORDER BY created_at DESC LIMIT :n OFFSET :offset"""),dict(id=id,n=limit,offset=offset)).mappings()]
+
+
+@app.post(prefix+"/predictions/trajectory",status_code=201)
+def trajectory(body: predictions.Replay,ctx=T,conn=DB) -> dict:
+    return dict(predictions.predict(conn,ctx,body))
+
+
+@app.get(prefix+"/predictions/{id}")
+def prediction(id: UUID,ctx=T,conn=DB) -> dict:
+    return predictions.one(conn,"model_predictions",id,ctx)
+
+
+@app.get(prefix+"/predictions")
+def prediction_list(limit: Limit=25,offset: Offset=0,ctx=T,conn=DB) -> list[dict]:
+    return [dict(r) for r in conn.execute(text("""SELECT * FROM model_predictions WHERE org_id=:org
+      ORDER BY generated_at DESC,id LIMIT :n OFFSET :offset"""),dict(ctx,n=limit,offset=offset)).mappings()]

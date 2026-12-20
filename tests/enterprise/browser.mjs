@@ -39,5 +39,7 @@ try {
   await page.getByText("Database readiness", {exact:true}).waitFor();
   await page.locator(".ingestion summary").filter({hasText:"IBTrACS replay subset"}).click();
   await page.locator(".ingestion dd").filter({hasText:"160"}).first().waitFor();
+  await page.goto("http://127.0.0.1:3000/?view=research");
+  await page.getByText(/numpy · mean position error/).waitFor();
   console.log(process.argv[2],"browser persistence passed");
 } finally { await browser.close(); }
