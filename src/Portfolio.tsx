@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { identify, portfolio, type Saved } from "./enterprise";
 import { categories, type Site } from "./demoSites";
-import { SiteMap } from "./SiteMap";
+import { Screening } from "./Screening";
 
 function reason(err:unknown) {
   const messages:Record<string,string> = {
@@ -99,7 +99,7 @@ function Records({token,org,writable}:{token:string;org:string;writable:boolean}
       <small>Created {current.created_at} · Updated {current.updated_at}</small>
       {writable && <div className="tools"><button onClick={()=>edit(current)}>Edit record</button>
         <button onClick={()=>void save(current,true)}>Archive record</button></div>}
-      <SiteMap key={current.id} site={current} saved/>
+      <Screening key={current.id+current.version} site={current} token={token} writable={writable}/>
     </div> : <p>No matching records.</p>}</div>}
   </fieldset>;
 }
