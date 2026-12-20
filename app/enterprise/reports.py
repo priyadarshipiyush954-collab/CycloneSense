@@ -37,7 +37,7 @@ def rows(c,x,b):
         a = spatial.history(c,x,1,0,id=b.assessment)[0]
         e = a["evidence"]
         name = c.scalar(text("""SELECT document->>'name' FROM asset_versions
-          WHERE org_id=:org AND asset_id=:asset_id AND version=:asset_version"""),a)
+          WHERE org_id=:org AND asset_id=:asset_id AND version=:asset_version"""),dict(a,org=x["org"]))
         yield "Assessment",a["id"],a["generated_at"],a["freshness"]
         yield "Asset",name,a["asset_id"],"version",a["asset_version"]
         yield "Position degrees",e["site"]["lat"],e["site"]["lon"]

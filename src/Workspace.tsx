@@ -1,3 +1,4 @@
+import { Portfolio } from "./Portfolio";
 import { Registry } from "./Registry";
 import { enterprise } from "./enterprise";
 import { useEffect, useState } from "react";
@@ -77,7 +78,7 @@ export function ServicePanel({services, feed, replay}: {services:ReturnType<type
   ];
   return <section className="work"><h2>System capabilities</h2>
     <dl className="readings">{rows.map(([key,value]) => <div key={key}><dt>{key}</dt><dd>{value}</dd></div>)}</dl>
-    {route === "status" && <IngestionStatus/>}
+    {route === "status" && <><IngestionStatus/><details><summary>Private automation status</summary><Portfolio mode="status"/></details></>}
     {(route === "forecast" || route === "research") && <Registry/>}
     <h2>Research runtime</h2>
     {services.models.map(([label,status,method,verified],i) => <div className="model-row" key={label}>
@@ -112,8 +113,8 @@ export function Reports() {
   return <section className="work"><h2>Research exports</h2>
     <p>Only fixed synthetic examples are eligible. These files contain no customer sites or current incident reports.</p>
     <div className="tools">{["geojson","bulletin"].map(kind => <button key={kind} onClick={() => void download(kind)}>Download synthetic {kind}</button>)}</div>
-    <p role="status">{message}</p><h2>Delivery unavailable</h2>
-    <p>Alert delivery and enterprise reports await Stage 9. No emails, texts or alerts are sent.</p>
+    <p role="status">{message}</p><h2>Private alerts and reports</h2>
+    <Portfolio mode="reports"/>
   </section>;
 }
 

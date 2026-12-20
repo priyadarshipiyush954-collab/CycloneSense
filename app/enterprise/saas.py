@@ -178,7 +178,7 @@ def install(router,T,DB,identity):
     @router.get("/api-keys")
     def keys(x=T,c=DB) -> list[dict]:
         owner(x)
-        return [dict(r) for r in c.execute(text("""SELECT id,prefix,scopes,expires,last_used,revoked FROM machine_keys
+        return [dict(r) for r in c.execute(text("""SELECT id,prefix,scopes,expires,last_used,revoked,expires<=now() AS expired FROM machine_keys
           WHERE org_id=:org ORDER BY created_at DESC LIMIT 100"""),x).mappings()]
 
     @router.delete("/api-keys/{id}")

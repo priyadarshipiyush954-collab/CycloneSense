@@ -6,7 +6,7 @@ type Data = {
   used:Record<string,number>; remaining:Record<string,number>; reset:string; plan:string;
   members:{subject:string;member:string;role:string}[];
   invites:{recipient:string;id:string}[];
-  keys:{prefix:string;id:string;scopes:string[];expires:string;revoked:boolean}[];
+  keys:{prefix:string;id:string;scopes:string[];expires:string;revoked:boolean;expired:boolean}[];
   audit:{action:string;created_at:string;id:string}[];
 };
 
@@ -75,7 +75,7 @@ export function Administration({account}:{account:Account}){
             <label>Key scope<select name="scope">{["assets","storms","predictions","assessments","reports"].map(k=><option key={k}>{k}:read</option>)}</select></label>
             <button>Create 30-day key</button>
           </form>
-          {data.keys.filter(k=>!k.revoked).map(k=><div className="tools" key={k.id}>
+          {data.keys.filter(k=>!k.revoked && !k.expired).map(k=><div className="tools" key={k.id}>
             <span>{k.prefix} · {k.scopes.join(", ")} · expires {k.expires}</span>
             <button onClick={()=>void send("/api-keys/"+k.id+"/rotate","POST")}>Rotate key</button>
             <button onClick={()=>void send("/api-keys/"+k.id,"DELETE")}>Revoke key</button></div>)}

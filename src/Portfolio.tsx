@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import { Automation } from "./Automation";
 import { Administration } from "./Administration";
 import { enterprise, resume, identify, portfolio, type Saved } from "./enterprise";
 import { categories, type Site } from "./demoSites";
@@ -13,7 +14,7 @@ function reason(err:unknown) {
   return (err instanceof Error && messages[err.message]) || "Enterprise API unavailable or invalid response. Retry.";
 }
 
-export function Portfolio() {
+export function Portfolio({mode="assets"}:{mode?:"assets"|"reports"|"status"}) {
   const [session, connect] = useState<{token:string;orgs:Awaited<ReturnType<typeof identify>>}>();
   const [org, choose] = useState("");
   const [error, report] = useState("");
@@ -29,7 +30,7 @@ export function Portfolio() {
   }
   useEffect(()=>{
     void enterprise("/capabilities").then(v=>enable((v as {managed:boolean}).managed===true)).catch(()=>enable(false));
-    if(new URLSearchParams(location.search).get("session")==="1"){
+    if(new URLSearchParams(location.search).get("session")==="1" || location.protocol==="https:"){
       void resume().then(end=>{until(end);signIn("@session");}).catch(()=>report("Session expired. Sign in again."));
     }
   },[]);
@@ -66,7 +67,8 @@ export function Portfolio() {
       connect(undefined);until(0);
     }}>Disconnect</button></div>
     <Administration key={"admin"+org} account={{org,token:session.token,role:session.orgs.find(o=>o.id===org)!.role,name:session.orgs.find(o=>o.id===org)!.name}}/>
-    <Records key={org} token={session.token} org={org} writable={session.orgs.find(o=>o.id===org)?.role!=="viewer"}/>
+    {mode==="assets"?<Records key={org} token={session.token} org={org} writable={session.orgs.find(o=>o.id===org)?.role!=="viewer"}/>:
+      <Automation key={org} compact={mode==="status"} account={{org,token:session.token,role:session.orgs.find(o=>o.id===org)!.role,name:session.orgs.find(o=>o.id===org)!.name}}/>}
   </section>;
 }
 
