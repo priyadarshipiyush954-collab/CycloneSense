@@ -6,7 +6,7 @@ from typing import Annotated, Literal
 from uuid import UUID, uuid4
 
 from fastapi import APIRouter
-from . import access, saas, automation
+from . import access, saas, automation, reports
 from . import catalog, predictions, spatial
 from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request, Response
 from fastapi.exceptions import RequestValidationError
@@ -409,7 +409,24 @@ def layers(ctx=T) -> dict:
     return {"status":"unavailable","eligible":False,"layers":[]}
 
 
+@app.get(prefix+"/approvals")
+def approvals() -> list[dict]:
+    return [dict(capability=name,engineering=state,scientific="unvalidated",
+                 authorization="unresolved",eligible=False,owner=None,limitation=note)
+            for name,state,note in (
+              ("provider monitoring","conditional","Event centroids lack timed fixes"),
+              ("historical replay","available","Small retrospective archive"),
+              ("experimental trajectory","conditional","Two labeled held-out storms"),
+              ("geometric proximity","available","Distance only"),
+              ("physical hazard","unavailable","No authorized hazard field"),
+              ("vulnerability","unavailable","No validated response model"),
+              ("financial loss","unavailable","No economic model"),
+              ("operational notifications","disabled","Isolated adapters only"),
+              ("commercial source use","blocked","Rights unresolved"))]
+
+
 router = APIRouter(prefix=prefix)
 saas.install(router,T,DB,identity)
 automation.install(router,T,DB)
+reports.install(router,T,DB)
 app.include_router(router)

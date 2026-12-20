@@ -82,7 +82,7 @@ def test_automation():
         with OWNER.connect() as db:
             x = dict(org=site["org_id"],actor=actor,rid=uuid4(),principal=None)
             db.execute(text("DELETE FROM attempts WHERE delivery IN (SELECT id FROM outbox WHERE alert=:id)"),recent)
-            db.execute(text("UPDATE outbox SET status='pending',attempts=0 WHERE alert=:id"),recent)
+            db.execute(text("UPDATE outbox SET status='pending',attempts=0,due=:now WHERE alert=:id"),dict(recent,now=now))
             def timeout(*args):
                 raise TimeoutError("private transport detail")
             for step in range(3):

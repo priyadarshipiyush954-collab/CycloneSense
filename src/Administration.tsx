@@ -72,7 +72,7 @@ export function Administration({account}:{account:Account}){
           {data.invites.map(i=><p key={i.id}>{i.recipient} <button onClick={()=>void send("/invitations/"+i.id,"DELETE")}>Cancel invitation</button></p>)}
           <h3>Machine access</h3>
           <form className="tools" onSubmit={e=>{e.preventDefault();void send("/api-keys","POST",{scopes:[new FormData(e.currentTarget).get("scope")]});}}>
-            <label>Key scope<select name="scope">{["assets","storms","predictions","assessments"].map(k=><option key={k}>{k}:read</option>)}</select></label>
+            <label>Key scope<select name="scope">{["assets","storms","predictions","assessments","reports"].map(k=><option key={k}>{k}:read</option>)}</select></label>
             <button>Create 30-day key</button>
           </form>
           {data.keys.filter(k=>!k.revoked).map(k=><div className="tools" key={k.id}>

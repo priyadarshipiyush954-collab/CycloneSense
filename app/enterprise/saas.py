@@ -71,7 +71,7 @@ def consume(c,x,metric):
 
 def issue(c,x,body):
     owner(x)
-    if not set(body.scopes)<=access.scopes-{"reports:read"}:
+    if not set(body.scopes)<=access.scopes:
         raise HTTPException(422,"invalid_scope")
     capacity(c,x,"keys")
     prefix = "cs_"+secrets.token_hex(10)
