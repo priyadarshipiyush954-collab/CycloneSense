@@ -32,6 +32,7 @@ light="$RUNNER_TEMP/light/bin/python"
 "$light" -m app.evaluation --output "$EVAL_FILE"
 "$light" -m app.evaluation --output "$EVAL_FILE.repeat"
 cmp "$EVAL_FILE" "$EVAL_FILE.repeat"
+python -m ml.preflight --config ml/replay-plan.json --report "$EVAL_FILE" --output "$RUNNER_TEMP/plan"
 python -c 'import json,os; d=json.load(open(os.environ["EVAL_FILE"])); print("matched", {k:v["overall"] for k,v in d["metrics"].items()})'
 docker compose exec -T enterprise python -c 'import os; assert os.getuid()!=0'
 python -m pytest -s -q tests/enterprise/check_*.py --tb=short
