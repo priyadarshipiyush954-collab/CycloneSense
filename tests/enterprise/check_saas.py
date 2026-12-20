@@ -47,12 +47,19 @@ def test_upgrade_and_identity(monkeypatch):
         csrf = client.get("auth/session").json()["csrf"]
         assert client.post("auth/logout",headers={"X-CSRF":csrf}).status_code==204
         assert client.get("me").status_code==401
+        params = parse_qs(urlsplit(client.get("auth/login").headers["location"]).query)
+        assert client.get("auth/callback?code=a&state="+params["state"][0]).status_code==303
+        with OWNER.begin() as db:
+            db.execute(text("UPDATE sessions SET expires=now()"))
+        assert client.get("me").status_code==401
         index = 1
         access.cache["at"]-=5
         assert client.get("me",headers={"Authorization":"Bearer "+signed(aud)}).status_code==200
         for bad in (signed("browser"),signed(aud,nbf=int(time.time())+600),jwt.encode({"sub":"a"},None,algorithm="none")):
             assert client.get("me",headers={"Authorization":"Bearer "+bad}).status_code==401
         access.cache.clear()
+        monkeypatch.setattr(access,"fetch",lambda url: {} if url.endswith("keys") else fetch(url))
+        assert client.get("me",headers={"Authorization":"Bearer "+signed(aud)}).status_code==401
         monkeypatch.setattr(access,"fetch",lambda *a: (_ for _ in ()).throw(ValueError()))
         assert client.get("auth/login").status_code==503
         assert client.get("me",headers={"Authorization":"Bearer "+signed(aud)}).status_code==401

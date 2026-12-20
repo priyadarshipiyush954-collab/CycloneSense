@@ -306,7 +306,7 @@ def ready(conn=DB) -> dict[str,bool]:
 
 @app.get(prefix+"/capabilities")
 def capabilities() -> dict[str,bool]:
-    return {"identityConfigured":all(access.config()) or access.managed(),"managed":access.managed(),"databaseConfigured":engine is not None}
+    return {"identityConfigured":(all(access.config()) and not os.getenv("OIDC_CLIENT_ID")) or access.managed(),"managed":access.managed(),"databaseConfigured":engine is not None}
 
 
 @app.get(prefix+"/sources")
