@@ -9,6 +9,17 @@ It is deployed on [⬤CycloneSense](https://cyclonesense.vercel.app)
 > <img width="1900" height="947" alt="image" src="https://github.com/user-attachments/assets/c129437e-22bc-465b-b044-8b6c1e82f254" />
 
 
+## Matched evaluation and asset screening
+
+Use a clean Python 3.12 environment with the pinned trajectory Linux lock for the offline comparison. Keep output outside the checkout.
+
+```bash
+python -m app.evaluation --output /tmp/cyclone-evaluation.json
+python -m ml.preflight --config ml/replay-plan.json --report /tmp/cyclone-evaluation.json --output /tmp/cyclone-plan
+```
+
+Preflight requires a new directory and never trains. In the isolated enterprise setup below, migrate through 004 and import the pinned storms. Start the research API with `docker compose --profile research up -d --wait api`. In a separate enterprise environment with the isolated migration owner URL, register a reviewed report using `python -m app.enterprise.register /tmp/cyclone-evaluation.json`. Open Forecast Lab for the comparison or select a saved synthetic site and historical storm in Coastal Assets. Screening measures proximity only. See [Batch 3 evidence](docs/enterprise/batch-03-ml-geospatial/00_IMPLEMENTATION_SUMMARY.md).
+
 ## Enterprise API and persistent assets
 
 Use the [isolated Compose setup](docs/enterprise/batch-02-backend-data-engineering/03_RUNTIME_AND_LOCAL_DEVELOPMENT.md) with three independent random passwords and the enterprise overlay. Start PostgreSQL, run `docker compose run --rm migrate` explicitly, then start web and enterprise. Open `/?view=assets#organization` for authenticated records or the separate synthetic demo. Private routes require issuer, audience, RSA verification key and existing membership.

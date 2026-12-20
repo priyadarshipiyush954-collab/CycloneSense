@@ -103,3 +103,8 @@ jobs:
           python -m pip check
           npm ci --ignore-scripts --no-audit --no-fund
           bash scripts/check_enterprise.sh
+      - uses: actions/upload-artifact@v7
+        with:
+          name: matched-evaluation
+          path: ${{ runner.temp }}/evaluation.json
+          if-no-files-found: error

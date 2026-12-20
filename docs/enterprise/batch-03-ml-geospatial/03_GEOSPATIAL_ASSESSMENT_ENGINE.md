@@ -1,0 +1,11 @@
+# Proximity screening
+
+[Spatial service](../../../app/enterprise/spatial.py) uses SRID 4326 points, PostGIS spheroidal geography ST_Distance in metres divided by 1,000 and inclusive ST_DWithin. The partial asset geography GiST index supports nearby queries. Bound parameters, a five-second nearby query timeout, at most 400 points, 1–2,000 km filters and pages of at most 100 constrain the work. The 250 km default is illustrative.
+
+Select a historical IBTrACS snapshot, a fresh timestamped provider position, or one tenant replay prediction. Motion and learned forecasts retain separate classifications. No official forecasts or synthetic tracks are substituted. GDACS event centroids lack observation time. A current fix needs a healthy feed and age under 30 minutes. The earlier of feed expiry and observation expiry governs. History reads flag expiry, feed failure and changed snapshot, version or archive state. Historical and retrospective results never become live. Refresh saved records to recheck freshness.
+
+Each sample and each adjacent geodesic segment of at most six hours competes separately. Duplicate or reversed times, ambiguous antipodes, missing times and invalid coordinates fail. Gaps split the path and mark partial coverage. Repeated positions need only a sample. Sample ties win. Segment results identify a time bracket without estimating an impact time. Short antimeridian arcs are tested. Leaflet unwraps longitude for display. Map lines and circles are illustrative projections. The database provides distances.
+
+A synthetic site at 14°N 81°E returned 325.7893 km to GAJA's historical track (segment ending at zero-based index 20) and 357.0838 km to its first four-fix replay forecast in [CI](https://github.com/priyadarshipiyush954-collab/CycloneSense/actions/runs/50592097463). Outside the default filter says nothing about safety.
+
+Level 1 evidence includes asset coordinates and version, source snapshot, feed state, fix IDs or prediction ID with valid points, coverage, method, actor and request. Levels 2–4 remain null. HazardLayer represents only unapproved metadata with rectangular coverage and explicit no-data. Synthetic tests exercise covered, outside and unknown. No actual layer exists. Physical exposure, vulnerability and financial loss require independent validation.

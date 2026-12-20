@@ -1,0 +1,8 @@
+{
+  "seed": 17,
+  "epochs": 2,
+  "max_windows": 128,
+  "batch_size": 8,
+  "timeout_seconds": 600,
+  "cpu_threads": 2
+}

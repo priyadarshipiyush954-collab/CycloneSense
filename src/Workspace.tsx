@@ -1,3 +1,4 @@
+import { Registry } from "./Registry";
 import { enterprise } from "./enterprise";
 import { useEffect, useState } from "react";
 import type { ActiveCycloneResult } from "../shared/cycloneFeed";
@@ -77,6 +78,7 @@ export function ServicePanel({services, feed, replay}: {services:ReturnType<type
   return <section className="work"><h2>System capabilities</h2>
     <dl className="readings">{rows.map(([key,value]) => <div key={key}><dt>{key}</dt><dd>{value}</dd></div>)}</dl>
     {route === "status" && <IngestionStatus/>}
+    {(route === "forecast" || route === "research") && <Registry/>}
     <h2>Research runtime</h2>
     {services.models.map(([label,status,method,verified],i) => <div className="model-row" key={label}>
       <strong>{label}</strong><span>{status} {method}</span>{(i === 0 || i === 2) && <small>Artifact · {verified}</small>}

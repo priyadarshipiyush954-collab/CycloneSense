@@ -17,14 +17,25 @@ export SNAPSHOT_DIR="$RUNNER_TEMP/snapshots"
 export CHROMIUM_BIN="$(command -v google-chrome)"
 export OIDC_PUBLIC_KEY="$(python tests/enterprise/setup.py)"
 test -n "$OIDC_PUBLIC_KEY"
-trap 'docker compose down --volumes; rm -f "$TEST_KEY" "$TEST_KEY.token"' EXIT
+trap 'docker compose --profile research down --volumes; rm -f "$TEST_KEY" "$TEST_KEY.token"' EXIT
 docker compose up -d --wait postgres
 docker compose build migrate enterprise web
 docker compose run --rm migrate
 docker compose run --rm migrate
-docker compose up -d --wait web enterprise
+docker compose --profile research up -d --wait api
+time docker compose up -d --wait web enterprise
+docker image inspect --format '{{.Size}}' "$(docker compose images -q enterprise)"
+export EVAL_FILE="$RUNNER_TEMP/evaluation.json"
+python -m venv "$RUNNER_TEMP/light"
+light="$RUNNER_TEMP/light/bin/python"
+"$light" -m pip install --only-binary=:all: --require-hashes -r requirements/locks/trajectory-linux.txt
+"$light" -m app.evaluation --output "$EVAL_FILE"
+"$light" -m app.evaluation --output "$EVAL_FILE.repeat"
+cmp "$EVAL_FILE" "$EVAL_FILE.repeat"
+python -m ml.preflight --config ml/replay-plan.json --report "$EVAL_FILE" --output "$RUNNER_TEMP/plan"
+python -c 'import json,os; d=json.load(open(os.environ["EVAL_FILE"])); print("matched", {k:v["overall"] for k,v in d["metrics"].items()})'
 docker compose exec -T enterprise python -c 'import os; assert os.getuid()!=0'
-python -m pytest -q tests/enterprise/check_*.py --tb=short
+python -m pytest -s -q tests/enterprise/check_*.py --tb=short
 docker compose run --rm importer run --source ibtracs
 docker compose run --rm importer run --source gdacs-demo --input gdacs.json
 docker compose run --rm importer status
