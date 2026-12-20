@@ -20,6 +20,8 @@ test -n "$OIDC_PUBLIC_KEY"
 trap 'docker compose --profile research down --volumes; rm -f "$TEST_KEY" "$TEST_KEY.token"' EXIT
 docker compose up -d --wait postgres
 docker compose build migrate enterprise web
+python -m alembic upgrade 004
+docker compose exec -T postgres psql -U postgres -d cyclone -v ON_ERROR_STOP=1 -c "WITH o AS (INSERT INTO organizations(name) VALUES('Upgrade fixture') RETURNING id) INSERT INTO assets(org_id,name,kind,lat,lon) SELECT id,'Legacy site','Port',14,81 FROM o"
 docker compose run --rm migrate
 docker compose run --rm migrate
 docker compose --profile research up -d --wait api

@@ -1,6 +1,7 @@
 {
   "git": {
     "deploymentEnabled": {
+      "feat/batch-04-enterprise-saas-automation": false,
       "feat/stage-2-5-4-reproducible-runtime": false,
       "feat/batch-03-ml-geospatial-engine": false,
       "feat/batch-02-backend-data-engineering": false,

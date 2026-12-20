@@ -1,0 +1,181 @@
+"""Same-origin OIDC sessions, signed bearer tokens and read-only service keys."""
+import base64
+import hashlib
+import hmac
+import json
+import os
+import secrets
+from threading import Lock
+import time
+from urllib.parse import urlencode, urlsplit
+
+from fastapi import HTTPException
+from fastapi.responses import RedirectResponse
+import httpx
+import jwt
+from sqlalchemy import text
+
+cookie = "__Host-cyclone"
+cache = {}
+lock = Lock()
+scopes = {"assets:read","storms:read","assessments:read","predictions:read","reports:read"}
+
+
+def digest(value):
+    return hashlib.sha256(value.encode()).hexdigest()
+
+
+def bind(conn, value):
+    key = digest(value)
+    conn.execute(text("SELECT set_config('app.digest',:d,true)"),dict(d=key))
+    return key
+
+
+def rate(engine, key, factor=1):
+    if engine is None:
+        return
+    with engine.begin() as conn:
+        d = bind(conn,key)
+        n = conn.scalar(text("""INSERT INTO buckets AS b VALUES(:d,floor(extract(epoch from now())/60),1)
+          ON CONFLICT(digest) DO UPDATE SET minute=excluded.minute,
+          hits=CASE WHEN b.minute=excluded.minute THEN b.hits+1 ELSE 1 END RETURNING hits"""),dict(d=d))
+    if n > max(1,int(os.getenv("RATE_PER_MINUTE","600"))//factor):
+        raise HTTPException(429,"rate_limit")
+
+
+def config():
+    return (os.getenv("OIDC_ISSUER"),os.getenv("OIDC_AUDIENCE"),os.getenv("OIDC_PUBLIC_KEY","").replace("\\n","\n"))
+
+
+def managed():
+    issuer,aud,_ = config()
+    client = os.getenv("OIDC_CLIENT_ID")
+    redirect = os.getenv("OIDC_REDIRECT_URI","")
+    return bool(issuer and issuer.startswith("https://") and aud and client and aud!=client
+                and redirect.startswith("https://") and redirect.endswith("/api/v1/auth/callback"))
+
+
+def fetch(url, **kwargs):
+    if not url.startswith("https://") or urlsplit(url).username:
+        raise ValueError()
+    with httpx.stream("POST" if kwargs else "GET",url,timeout=4,trust_env=False,**kwargs) as r:
+        r.raise_for_status()
+        data = bytearray()
+        for chunk in r.iter_bytes():
+            data.extend(chunk)
+            if len(data)>131072:
+                raise ValueError()
+        return json.loads(data)
+
+
+def provider(refresh=False):
+    issuer = config()[0]
+    with lock:
+        now = time.monotonic()
+        if cache.get("issuer")==issuer and now-cache["at"] < (2 if refresh else 300):
+            return cache
+        doc = fetch(issuer.rstrip("/")+"/.well-known/openid-configuration")
+        if doc["issuer"]!=issuer or not all(doc[k].startswith("https://") for k in
+                ("authorization_endpoint","token_endpoint","jwks_uri")):
+            raise ValueError()
+        keys = fetch(doc["jwks_uri"])["keys"]
+        cache.update(issuer=issuer,at=now,doc=doc,keys={k["kid"]:jwt.PyJWK.from_dict(k).key
+            for k in keys if k.get("kty")=="RSA" and k.get("use","sig")=="sig" and k.get("alg","RS256")=="RS256"})
+        return cache
+
+
+def verify(raw, audience, nonce=None):
+    issuer,_,key = config()
+    if managed():
+        kid = jwt.get_unverified_header(raw)["kid"]
+        key = provider()["keys"].get(kid) or provider(True)["keys"][kid]
+    claims = jwt.decode(raw,key,algorithms=["RS256"],issuer=issuer,audience=audience,
+                        options={"require":["iss","sub","aud","exp"]})
+    if not claims["sub"] or len(claims["sub"])>255:
+        raise ValueError()
+    if nonce is not None:
+        if claims["nonce"]!=nonce or claims.get("azp",audience)!=audience or not claims.get("iat"):
+            raise ValueError()
+    elif claims.get("token_use","access")!="access" or (managed() and
+            os.environ["OIDC_CLIENT_ID"] in ([claims["aud"]] if isinstance(claims["aud"],str) else claims["aud"])):
+        raise ValueError()
+    return claims
+
+
+def authenticate(request,token,conn):
+    issuer,aud,key = config()
+    if not (issuer and aud and (key or managed())) or (os.getenv("OIDC_CLIENT_ID") and not managed()):
+        raise HTTPException(503,"identity_unconfigured")
+    if not token:
+        if not managed() or cookie not in request.cookies:
+            raise HTTPException(401,"authentication_required")
+        d = bind(conn,request.cookies[cookie])
+        row = conn.execute(text("SELECT * FROM sessions WHERE digest=:d AND expires>now()"),dict(d=d)).mappings().first()
+        if not row or row.issuer!=issuer:
+            raise HTTPException(401,"session_expired")
+        if request.method!="GET" and not hmac.compare_digest(row.csrf,request.headers.get("X-CSRF","")):
+            raise HTTPException(403,"csrf_required")
+        request.state.csrf = row.csrf
+        return issuer,row.subject
+    raw = token.credentials
+    if raw.startswith("cs_"):
+        row = conn.execute(text("SELECT * FROM machine(:p)"),dict(p=raw.partition(".")[0])).mappings().first()
+        if not row or row.issuer!=issuer or not hmac.compare_digest(digest(raw),row.digest):
+            raise HTTPException(401,"invalid_key")
+        path = request.scope["route"].path.split("/")[3:]
+        if (request.method!="GET" or path[0]+":read" not in row.scopes or
+                len(path)>2 and not (path[0]=="reports" and path[2]=="download")):
+            raise HTTPException(403,"scope_denied")
+        request.state.machine = row
+        return issuer,row.subject
+    try:
+        return issuer,verify(raw,aud)["sub"]
+    except Exception:
+        raise HTTPException(401,"invalid_token") from None
+
+
+def login(conn):
+    if not managed():
+        raise HTTPException(503,"identity_unconfigured")
+    state,nonce,verifier = [secrets.token_urlsafe(48) for _ in range(3)]
+    d = bind(conn,state)
+    conn.execute(text("INSERT INTO login_flows(digest,nonce,verifier) VALUES(:d,:n,:v)"),dict(d=d,n=nonce,v=verifier))
+    challenge = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).decode().rstrip("=")
+    params = dict(client_id=os.environ["OIDC_CLIENT_ID"],redirect_uri=os.environ["OIDC_REDIRECT_URI"],
+                  response_type="code",scope="openid",state=state,nonce=nonce,
+                  code_challenge_method="S256",code_challenge=challenge)
+    try:
+        res = RedirectResponse(provider()["doc"]["authorization_endpoint"]+"?"+urlencode(params),303)
+    except Exception:
+        raise HTTPException(503,"discovery_unavailable") from None
+    res.set_cookie("__Host-flow",state,secure=True,httponly=True,samesite="lax",max_age=300)
+    return res
+
+
+def callback(request,conn,state,code):
+    if not managed() or not state or state!=request.cookies.get("__Host-flow"):
+        raise HTTPException(401,"invalid_state")
+    row = conn.execute(text("DELETE FROM login_flows WHERE digest=:d AND expires>now() RETURNING *"),
+                       dict(d=bind(conn,state))).mappings().first()
+    if not row:
+        raise HTTPException(401,"invalid_state")
+    try:
+        client = os.environ["OIDC_CLIENT_ID"]
+        fields = dict(code=code,grant_type="authorization_code",client_id=client,
+            redirect_uri=os.environ["OIDC_REDIRECT_URI"],code_verifier=row.verifier)
+        if os.getenv("OIDC_CLIENT_SECRET"):
+            fields["client_secret"]=os.environ["OIDC_CLIENT_SECRET"]
+        result = fetch(provider()["doc"]["token_endpoint"],data=fields)
+        claims = verify(result["id_token"],client,row.nonce)
+        ttl = min(900,int(claims["exp"]-time.time()))
+        if ttl<1:
+            raise ValueError()
+    except Exception:
+        raise HTTPException(401,"login_failed") from None
+    session = secrets.token_urlsafe(48)
+    conn.execute(text("INSERT INTO sessions VALUES(:d,:iss,:sub,:csrf,now()+make_interval(secs=>:ttl))"),
+                 dict(d=bind(conn,session),iss=claims["iss"],sub=claims["sub"],csrf=secrets.token_urlsafe(),ttl=ttl))
+    res = RedirectResponse("/?view=assets&session=1#organization",303)
+    res.delete_cookie("__Host-flow",secure=True,httponly=True)
+    res.set_cookie(cookie,session,secure=True,httponly=True,samesite="lax",max_age=ttl)
+    return res
