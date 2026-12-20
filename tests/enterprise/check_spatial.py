@@ -1,5 +1,6 @@
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
+from uuid import uuid4
 import time
 
 import httpx
@@ -108,3 +109,36 @@ def test_screening():
         for table in ("risk_assessments","model_predictions"):
             assert conn.scalar(text("SELECT row_security_active(:name)"),dict(name=table))
             assert conn.scalar(text("SELECT count(*) FROM "+table))==0
+
+
+def test_current_position_expiry_and_rollback():
+    # Uncommitted synthetic provider contract in a disposable owner transaction.
+    with OWNER.connect() as conn:
+        source = conn.scalar(text("""INSERT INTO data_sources
+          (code,provider,product,scope,classification,method,schema_name,data_types,ttl_minutes)
+          VALUES('fixture-current','fixture','test','test','provider_reported','fixture','test','test',30)
+          RETURNING id"""))
+        args = dict(source=source, digest="0"*64)
+        args["snapshot"] = conn.scalar(text("""INSERT INTO source_snapshots(source_id,checksum,content_type,received_at)
+            VALUES(:source,:digest,'fixture',now()) RETURNING id"""),args)
+        args["storm"] = conn.scalar(text("""INSERT INTO storms(source_id,external_id,name)
+            VALUES(:source,'test','Synthetic current') RETURNING id"""),args)
+        conn.execute(text("""INSERT INTO feed_health(source_id,last_attempt,last_success,deadline,snapshot_id,complete,policy)
+            VALUES(:source,now(),now(),now()+interval '30 minutes',:snapshot,true,'fixture')"""),args)
+        args["fix"] = conn.scalar(text("""INSERT INTO observations
+            (storm_id,snapshot_id,record_key,fingerprint,observed_at,lat,lon,qc)
+            VALUES(:storm,:snapshot,'test',:digest,now(),14,81,'test') RETURNING id"""),args)
+        conn.execute(text("INSERT INTO snapshot_observations VALUES(:snapshot,:fix)"),args)
+        with httpx.Client(base_url=BASE,headers=auth()) as client:
+            site = client.post("/assets",json=dict(BODY,name="Synthetic expiry",lat=15)).json()
+        ctx = dict(actor=conn.scalar(text("SELECT id FROM users WHERE subject='a'")),org=site["org_id"],rid=uuid4())
+        body = geo.Screen(asset_id=site["id"],storm_id=args["storm"],kind="current")
+        first = geo.assess(conn,ctx,body)
+        assert first["freshness"]=="current" and 110 < first["distance_km"] < 112
+        conn.execute(text("UPDATE feed_health SET deadline=now()-interval '1 hour' WHERE source_id=:source"),args)
+        assert geo.history(conn,ctx,1,0,id=first["id"])[0]["freshness"]=="stale"
+        with pytest.raises(HTTPException) as exc:
+            geo.assess(conn,ctx,body)
+        assert exc.value.status_code==503
+        conn.rollback()
+        assert not conn.scalar(text("SELECT count(*) FROM risk_assessments WHERE id=:id"),dict(id=first["id"]))

@@ -25,6 +25,8 @@ def validate(data):
         last = None
         for fix in storm["fixes"]:
             dt = datetime.fromisoformat(fix["time"])
+            if dt.tzinfo is not None or dt.isoformat()!=fix["time"]:
+                raise ValueError("expected archive UTC timestamp")
             if last and dt-last != timedelta(hours=6):
                 raise ValueError("order or cadence")
             last = dt
@@ -37,6 +39,8 @@ def validate(data):
 
 
 def split(storms,cutoff=None):
+    if cutoff and datetime.fromisoformat(cutoff).date().isoformat()!=cutoff:
+        raise ValueError("expected UTC date")
     result = {"train":[],"held":[],"excluded":[]}
     for s in storms:
         if cutoff:
@@ -94,7 +98,7 @@ def evaluate(revision):
             a,b = inputs[-2:]
             for j,p in enumerate(forecast["waypoints"],1):
                 h = j*6
-                if p["forecast_hour"]!=h:
+                if (p["forecast_hour"]!=h or not -90<=p["lat"]<=90 or not -180<=p["lon"]<=180):
                     raise ValueError("lead mismatch")
                 actual = fixes[i+j]
                 xy = actual["lat"],actual["lon"]

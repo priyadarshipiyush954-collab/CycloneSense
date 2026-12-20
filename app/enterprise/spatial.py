@@ -176,6 +176,7 @@ def history(conn, ctx, limit, offset, id=None, asset=None):
 
 def nearby(conn, ctx, storm, kind, prediction_id, radius, limit, offset):
     snapshot, info, pieces = track(conn, ctx, storm, kind, prediction_id)
+    conn.execute(text("SET LOCAL statement_timeout = 5000"))
     rows = conn.execute(text(GEOMETRIES + """
         SELECT a.id,a.version,min(ST_Distance(a.position::geography,g,true))/1000 AS distance_km
         FROM pieces JOIN assets a ON ST_DWithin(a.position::geography,g,:radius*1000,true)

@@ -97,7 +97,7 @@ export function Screening({site,token,writable}:{site:Saved;token:string;writabl
       <select value={active.id} onChange={e=>show(e.target.value)}>
         {history.map(a=><option value={a.id} key={a.id}>{a.evidence.storm} · {a.kind} · {a.generated_at}</option>)}
       </select></label></div>
-      <p aria-live="polite"><strong>Closest distance {active.distance_km.toFixed(2)} km</strong> · {evidence.inside?"Inside":"Outside"} {active.radius_km} km · {active.freshness} · site v{active.asset_version}</p>
+      <p aria-live="polite"><strong>Closest distance {active.distance_km.toFixed(2)} km</strong> · {evidence.inside?"Inside":"Outside"} {active.radius_km} km · {active.freshness==="current"?"current at last retrieval only":active.freshness} · site v{active.asset_version}</p>
       <p>{evidence.storm} · {evidence.source} · {evidence.classification} · {evidence.coverage} · {active.generated_at}</p>
       <p>{end ? "Nearest segment between "+evidence.points[end-1].time+" and "+evidence.points[end].time :
         "Nearest sample at "+evidence.points[evidence.sample??0].time}. No impact time inferred.</p>

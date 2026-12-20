@@ -26,6 +26,10 @@ def test_fixture():
     for s in storms:
         if s["id"] in later["train"]:
             assert s["fixes"][-1]["time"]<"2020-01-01"
+    crossing = ev.split(storms,storms[0]["fixes"][10]["time"][:10])
+    assert storms[0]["id"] in crossing["excluded"]
+    with pytest.raises(ValueError):
+        ev.split([storms[0],dict(storms[0],provenance="held-out")])
     for changes in (dict(lat=float("nan")),dict(time="bad"),dict(time=storms[0]["fixes"][1]["time"]),dict(wind_kt=None)):
         broken = copy.deepcopy(data)
         broken["storms"][0]["fixes"][0].update(changes)
