@@ -5,7 +5,8 @@ from datetime import datetime
 from typing import Annotated, Literal
 from uuid import UUID, uuid4
 
-import jwt
+from fastapi import APIRouter
+from . import access, saas, automation, reports
 from . import catalog, predictions, spatial
 from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request, Response
 from fastapi.exceptions import RequestValidationError
@@ -26,15 +27,24 @@ engine = create_engine(url, pool_size=4, max_overflow=2, pool_pre_ping=True, hid
                        connect_args={"connect_timeout": 4, "options":"-c timezone=UTC -c statement_timeout=5000"}) if url else None
 
 
+limiter = create_engine(url,hide_parameters=True,pool_size=3) if url else None
+
 def error(request, status, code):
-    return JSONResponse({"code":code, "request_id":str(request.state.rid)}, status_code=status)
+    return JSONResponse(headers={"Retry-After":"60"} if status==429 else {},content={"code":code, "request_id":str(request.state.rid)}, status_code=status)
 
 
 @app.middleware("http")
 async def request_id(request: Request, call_next):
     request.state.rid = uuid4()
     try:
+        if request.url.path not in (prefix+"/health",prefix+"/ready"):
+            from starlette.concurrency import run_in_threadpool
+            await run_in_threadpool(access.rate,limiter,"peer:"+request.client.host,4 if "/auth/" in request.url.path else 1)
         response = await call_next(request)
+    except HTTPException as exc:
+        response = error(request,exc.status_code,exc.detail)
+    except SQLAlchemyError:
+        response = error(request,503,"database_unavailable")
     except Exception:
         response = error(request, 500, "internal_error")
     response.headers["X-Request-ID"] = str(request.state.rid)
@@ -72,24 +82,37 @@ def database():
 DB = Depends(database, scope="function")
 
 
-def config():
-    return (os.getenv("OIDC_ISSUER"),os.getenv("OIDC_AUDIENCE"),os.getenv("OIDC_PUBLIC_KEY","").replace("\\n","\n"))
+def identity(request: Request,token: HTTPAuthorizationCredentials | None = Depends(HTTPBearer(auto_error=False)),conn=DB):
+    who = access.authenticate(request,token,conn)
+    access.rate(limiter,"subject:"+who[0]+":"+who[1])
+    return who
 
 
-def identity(token: HTTPAuthorizationCredentials | None = Depends(HTTPBearer(auto_error=False))):
-    issuer, audience, key = config()
-    if not all((issuer,audience,key)):
-        raise HTTPException(503,"identity_unconfigured")
-    if not token:
-        raise HTTPException(401,"authentication_required")
-    try:
-        claims = jwt.decode(token.credentials, key, algorithms=["RS256"], issuer=issuer, audience=audience,
-                            options={"require":["iss","aud","exp","sub"]})
-        if not isinstance(claims["sub"],str) or not claims["sub"].strip():
-            raise ValueError()
-        return issuer, claims["sub"]
-    except (jwt.PyJWTError, TypeError, ValueError):
-        raise HTTPException(401,"invalid_token") from None
+@app.get(prefix+"/auth/login")
+def login(conn=DB):
+    return access.login(conn)
+
+
+@app.get(prefix+"/auth/callback")
+def callback(request: Request,state:str,code:str,conn=DB):
+    return access.callback(request,conn,state,code)
+
+
+@app.get(prefix+"/auth/session")
+def session(request: Request,who=Depends(identity,scope="function"),conn=DB):
+    d = access.bind(conn,request.cookies.get(access.cookie,""))
+    expiry = conn.scalar(text("SELECT expires FROM sessions WHERE digest=:d"),dict(d=d))
+    if not expiry or not hasattr(request.state,"csrf"):
+        raise HTTPException(401,"session_required")
+    return {"csrf":request.state.csrf,"expires":expiry}
+
+
+@app.post(prefix+"/auth/logout")
+def logout(request: Request,who=Depends(identity,scope="function"),conn=DB):
+    conn.execute(text("DELETE FROM sessions WHERE digest=:d"),dict(d=access.bind(conn,request.cookies.get(access.cookie,""))))
+    response = Response(status_code=204)
+    response.delete_cookie(access.cookie,secure=True,httponly=True)
+    return response
 
 
 def member(who=Depends(identity), conn=DB):
@@ -133,6 +156,12 @@ def organization(org_id: UUID, rows=Depends(member, scope="function")) -> Organi
 
 
 def tenant(request: Request, x_organization: UUID | None = Header(None), rows=Depends(member, scope="function"), conn=DB):
+    machine = getattr(request.state,"machine",None)
+    if machine:
+        if x_organization and machine.org!=x_organization:
+            raise HTTPException(403,"wrong_organization")
+        x_organization = machine.org
+        access.rate(limiter,"key:"+str(machine.id))
     if x_organization is None and len(rows)>1:
         raise HTTPException(400,"choose_organization")
     row = next((r for r in rows if x_organization is None or x_organization == r.id),None)
@@ -141,7 +170,17 @@ def tenant(request: Request, x_organization: UUID | None = Header(None), rows=De
     if request.method != "GET" and row.role not in ("owner","analyst"):
         raise HTTPException(403,"read_only")
     conn.execute(text("SELECT set_config('app.org',:id,true)"),{"id":str(row.id)})
-    return {"org":row.id,"actor":row.actor,"rid":request.state.rid}
+    x = dict(org=row.id,actor=row.actor,rid=request.state.rid,role=row.role,principal=machine.id if machine else None)
+    access.rate(limiter,"org:"+str(row.id))
+    if machine:
+        conn.execute(text("UPDATE machine_keys SET last_used=now() WHERE org_id=:org AND id=:principal"),x)
+    metric = request.url.path.split("/")[3]
+    if request.method=="POST" and metric in ("assessments","predictions","reports"):
+        access.rate(limiter,metric+str(row.id),5)
+        saas.consume(conn,x,metric)
+    if machine:
+        saas.consume(conn,x,"requests")
+    return x
 
 
 Kind = Literal["Port","Warehouse","Logistics terminal","Industrial facility","Coastal infrastructure"]
@@ -208,6 +247,7 @@ def asset(id: UUID, ctx=T, conn=DB) -> Asset:
 
 
 def record(conn, params, action):
+    saas.audit(conn,params,"asset."+action,params["id"])
     conn.execute(text("""INSERT INTO asset_versions(org_id,asset_id,actor,version,document)
       SELECT org_id,id,:actor,version,to_jsonb(a)-'position' FROM assets a WHERE id=:id AND org_id=:org"""),params)
     conn.execute(text("""INSERT INTO audit_logs(org_id,asset_id,actor,action,request_id)
@@ -216,6 +256,7 @@ def record(conn, params, action):
 
 @app.post(prefix+"/assets",status_code=201)
 def create(body: Create, ctx=T, conn=DB) -> Asset:
+    saas.capacity(conn,ctx,"assets")
     params = dict(ctx,id=uuid4(),**body.model_dump())
     conn.execute(text("INSERT INTO assets(id,org_id,name,kind,lat,lon) VALUES(:id,:org,:name,:kind,:lat,:lon)"),params)
     record(conn,params,"create")
@@ -258,14 +299,14 @@ def health() -> dict[str,bool]:
 
 @app.get(prefix+"/ready")
 def ready(conn=DB) -> dict[str,bool]:
-    if conn.scalar(text("SELECT version_num FROM alembic_version")) != "004":
+    if conn.scalar(text("SELECT version_num FROM alembic_version")) != "006":
         raise HTTPException(503,"migration_required")
     return {"database":True}
 
 
 @app.get(prefix+"/capabilities")
 def capabilities() -> dict[str,bool]:
-    return {"identityConfigured":all(config()),"databaseConfigured":engine is not None}
+    return {"identityConfigured":(all(access.config()) and not os.getenv("OIDC_CLIENT_ID")) or access.managed(),"managed":access.managed(),"databaseConfigured":engine is not None}
 
 
 @app.get(prefix+"/sources")
@@ -318,7 +359,9 @@ def evaluations(id: UUID,limit: Limit=10,offset: Offset=0,conn=DB) -> list[dict]
 
 @app.post(prefix+"/predictions/trajectory",status_code=201)
 def trajectory(body: predictions.Replay,ctx=T,conn=DB) -> dict:
-    return dict(predictions.predict(conn,ctx,body))
+    result = dict(predictions.predict(conn,ctx,body))
+    saas.audit(conn,ctx,"prediction.create",result["id"])
+    return result
 
 
 @app.get(prefix+"/predictions/{id}")
@@ -334,7 +377,9 @@ def prediction_list(limit: Limit=25,offset: Offset=0,ctx=T,conn=DB) -> list[dict
 
 @app.post(prefix+"/assessments",status_code=201)
 def assess(body: spatial.Screen,ctx=T,conn=DB) -> dict:
-    return spatial.assess(conn,ctx,body)
+    result = spatial.assess(conn,ctx,body)
+    saas.audit(conn,ctx,"assessment.create",result["id"])
+    return result
 
 
 @app.get(prefix+"/assessments")
@@ -362,3 +407,26 @@ def nearby(id: UUID,kind: Literal["current","historical","prediction"]="historic
 @app.get(prefix+"/hazard-layers")
 def layers(ctx=T) -> dict:
     return {"status":"unavailable","eligible":False,"layers":[]}
+
+
+@app.get(prefix+"/approvals")
+def approvals() -> list[dict]:
+    return [dict(capability=name,engineering=state,scientific="unvalidated",
+                 authorization="unresolved",eligible=False,owner=None,limitation=note)
+            for name,state,note in (
+              ("provider monitoring","conditional","Event centroids lack timed fixes"),
+              ("historical replay","available","Small retrospective archive"),
+              ("experimental trajectory","conditional","Two labeled held-out storms"),
+              ("geometric proximity","available","Distance only"),
+              ("physical hazard","unavailable","No authorized hazard field"),
+              ("vulnerability","unavailable","No validated response model"),
+              ("financial loss","unavailable","No economic model"),
+              ("operational notifications","disabled","Isolated adapters only"),
+              ("commercial source use","blocked","Rights unresolved"))]
+
+
+router = APIRouter(prefix=prefix)
+saas.install(router,T,DB,identity)
+automation.install(router,T,DB)
+reports.install(router,T,DB)
+app.include_router(router)

@@ -2,13 +2,28 @@ import { categories, type Site } from "./demoSites";
 
 const local = ["127.0.0.1","localhost"].includes(location.hostname);
 const base = local ? "http://127.0.0.1:8100/api/v1" : "/api/v1";
-export async function enterprise(path: string, init: RequestInit = {}) {
+let csrf="";
+export async function enterprise(path: string, init: RequestInit = {}, download=false) {
+  const headers=new Headers(init.headers);
+  const managed=headers.get("Authorization")==="Bearer @session";
+  if(managed){
+    headers.delete("Authorization");
+    if(init.method && init.method!=="GET")headers.set("X-CSRF",csrf);
+  }
   const response = await fetch(base+path, {
-    ...init, credentials:"omit", cache:"no-store", redirect:"error",
+    ...init, headers, credentials:managed?"same-origin":"omit", cache:"no-store", redirect:"error",
     signal:AbortSignal.timeout(8000),
   });
+  if(response.status===401 && headers.has("X-Organization")) window.dispatchEvent(new Event("sessionexpired"));
+  if(download && response.ok)return response.blob();
   if (!response.ok) throw new Error(String(response.status));
   return response.status === 204 ? null : await response.json() as unknown;
+}
+
+export async function resume(){
+  const r=await enterprise("/auth/session",{headers:{Authorization:"Bearer @session"}}) as {csrf:string;expires:string};
+  csrf=r.csrf;
+  return Date.parse(r.expires);
 }
 
 export type Saved = Site & {org_id:string;version:number;created_at:string;updated_at:string};

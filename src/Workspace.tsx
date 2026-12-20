@@ -1,3 +1,4 @@
+import { Portfolio } from "./Portfolio";
 import { Registry } from "./Registry";
 import { enterprise } from "./enterprise";
 import { useEffect, useState } from "react";
@@ -27,7 +28,7 @@ const models = [
 export function useServices() {
   const [backend,setBackend] = useState<Info[]>([]);
   useEffect(()=>{
-    void Promise.all(["/health","/ready"].map(path=>enterprise(path).then(object).catch(()=>({})))).then(setBackend);
+    void Promise.all(["/health","/ready","/capabilities"].map(path=>enterprise(path).then(object).catch(()=>({})))).then(setBackend);
   },[]);
   const [data, setData] = useState<Info[]>([]);
   useEffect(() => {
@@ -47,6 +48,8 @@ export function useServices() {
   const capabilities = Array.isArray(api.capabilities) ? api.capabilities.map(object) : [];
   const release = object(api.release);
   return {
+    identity:backend[2]?.managed===true?"Managed configuration present · hosted verification pending":
+      backend[2]?.identityConfigured===true?"Bearer verification configured":backend[2]?.identityConfigured===false?"Unconfigured":"Unknown",
     enterprise:backend[0]?.alive === true ? "Responding" : "Unknown",
     database:backend[1]?.database === true ? "Ready" : "Not verified",
     build:sha(build.commitSha), server:sha(object(health.release).commitSha), research:sha(release.commitSha),
@@ -69,7 +72,7 @@ export function useServices() {
 
 export function ServicePanel({services, feed, replay}: {services:ReturnType<typeof useServices>;feed:ActiveCycloneResult|null;replay:boolean}) {
   const rows = [
-    ["Enterprise API",services.enterprise],["Database readiness",services.database],
+    ["Enterprise API",services.enterprise],["Identity configuration",services.identity],["Database readiness",services.database],
     ["Monitoring liveness",services.live],["Monitoring readiness",services.ready],["Research API",services.api],
     ["GDACS feed",feed?.state ?? "Unknown"],["Last successful retrieval",feed?.lastSuccess ?? "Unknown"],
     ["Historical replay",replay ? "Archive loaded" : "Not loaded"],["Official advisories","No integration"],
@@ -77,7 +80,7 @@ export function ServicePanel({services, feed, replay}: {services:ReturnType<type
   ];
   return <section className="work"><h2>System capabilities</h2>
     <dl className="readings">{rows.map(([key,value]) => <div key={key}><dt>{key}</dt><dd>{value}</dd></div>)}</dl>
-    {route === "status" && <IngestionStatus/>}
+    {route === "status" && <><IngestionStatus/><details><summary>Private automation status</summary><Portfolio mode="status"/></details></>}
     {(route === "forecast" || route === "research") && <Registry/>}
     <h2>Research runtime</h2>
     {services.models.map(([label,status,method,verified],i) => <div className="model-row" key={label}>
@@ -112,8 +115,8 @@ export function Reports() {
   return <section className="work"><h2>Research exports</h2>
     <p>Only fixed synthetic examples are eligible. These files contain no customer sites or current incident reports.</p>
     <div className="tools">{["geojson","bulletin"].map(kind => <button key={kind} onClick={() => void download(kind)}>Download synthetic {kind}</button>)}</div>
-    <p role="status">{message}</p><h2>Delivery unavailable</h2>
-    <p>Alert delivery and enterprise reports await Stage 9. No emails, texts or alerts are sent.</p>
+    <p role="status">{message}</p><h2>Private alerts and reports</h2>
+    <Portfolio mode="reports"/>
   </section>;
 }
 

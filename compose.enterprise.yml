@@ -22,6 +22,10 @@ services:
       RESEARCH_URL: http://api:8000
       OIDC_ISSUER: ${OIDC_ISSUER:-}
       OIDC_AUDIENCE: ${OIDC_AUDIENCE:-}
+      OIDC_CLIENT_ID: ${OIDC_CLIENT_ID:-}
+      OIDC_REDIRECT_URI: ${OIDC_REDIRECT_URI:-}
+      OIDC_CLIENT_SECRET: ${OIDC_CLIENT_SECRET:-}
+      RATE_PER_MINUTE: ${RATE_PER_MINUTE:-600}
       OIDC_PUBLIC_KEY: ${OIDC_PUBLIC_KEY:-}
       ALLOWED_ORIGINS: http://127.0.0.1:3000
     ports: ["127.0.0.1:8100:8100"]
@@ -37,11 +41,33 @@ services:
     profiles: [tools]
     command: ["python","-m","app.enterprise.bootstrap"]
     environment:
+      WORKER_PASSWORD: ${WORKER_PASSWORD:-}
       MIGRATION_URL: postgresql+psycopg://postgres:${POSTGRES_PASSWORD}@postgres/cyclone
       API_PASSWORD: ${API_PASSWORD}
       IMPORT_PASSWORD: ${IMPORT_PASSWORD:?required}
     depends_on:
       postgres: {condition: service_healthy}
+  worker:
+    build: *build
+    profiles: [automation]
+    command: ["python","-m","app.enterprise.worker"]
+    environment:
+      WORKER_URL: postgresql+psycopg://cyclone_worker:${WORKER_PASSWORD:-}@postgres/cyclone
+      INGESTION_URL: postgresql+psycopg://cyclone_import:${IMPORT_PASSWORD}@postgres/cyclone
+      SCHEDULER_ENABLED: ${SCHEDULER_ENABLED:-false}
+      FIXTURE_INGESTION: ${FIXTURE_INGESTION:-false}
+      SCHEDULE_SECONDS: ${SCHEDULE_SECONDS:-300}
+      SNAPSHOT_DIR: /snapshots/raw
+    volumes:
+      - snapshots:/snapshots
+      - ./tests/enterprise/gdacs.json:/srv/gdacs.json:ro
+    depends_on:
+      postgres: {condition: service_healthy}
+    healthcheck:
+      test: ["CMD","python","-c","import os,time;assert time.time()-os.stat('/tmp/heartbeat').st_mtime<30"]
+      interval: 4s
+      timeout: 5s
+      retries: 10
   importer:
     build: *build
     profiles: [tools]

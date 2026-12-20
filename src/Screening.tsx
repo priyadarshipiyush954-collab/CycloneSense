@@ -76,7 +76,7 @@ export function Screening({site,token,writable}:{site:Saved;token:string;writabl
   return <section>
     <h3>Geometric screening</h3>
     {writable && <form className="tools" onSubmit={e=>{e.preventDefault();void run();}}>
-      <label>Storm<select value={storm} onChange={e=>{
+      <label>Storm<select aria-label="Storm" value={storm} onChange={e=>{
         select(e.target.value);choose(storms.find(s=>s.id===e.target.value)?.code==="ibtracs"?"historical":"current");
       }} required>
         <option value="">Choose storm</option>

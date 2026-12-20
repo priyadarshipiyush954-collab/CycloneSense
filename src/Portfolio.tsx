@@ -1,5 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
-import { identify, portfolio, type Saved } from "./enterprise";
+import { Automation } from "./Automation";
+import { Administration } from "./Administration";
+import { enterprise, resume, identify, portfolio, type Saved } from "./enterprise";
 import { categories, type Site } from "./demoSites";
 import { Screening } from "./Screening";
 
@@ -12,23 +14,45 @@ function reason(err:unknown) {
   return (err instanceof Error && messages[err.message]) || "Enterprise API unavailable or invalid response. Retry.";
 }
 
-export function Portfolio() {
+export function Portfolio({mode="assets"}:{mode?:"assets"|"reports"|"status"}) {
   const [session, connect] = useState<{token:string;orgs:Awaited<ReturnType<typeof identify>>}>();
   const [org, choose] = useState("");
   const [error, report] = useState("");
   const [busy, wait] = useState(false);
+  const [managed,enable]=useState(false);
+  const [expires,until]=useState(0);
+  function signIn(token:string,invite=""){
+    wait(true);report("");
+    const pending=invite?enterprise("/invitations/accept",{method:"POST",headers:{Authorization:"Bearer "+token,
+      "Content-Type":"application/json"},body:JSON.stringify({token:invite})}):Promise.resolve();
+    pending.then(()=>identify(token)).then(orgs=>{choose(orgs[0].id);connect({token,orgs});})
+      .catch(err=>report(reason(err))).finally(()=>wait(false));
+  }
+  useEffect(()=>{
+    void enterprise("/capabilities").then(v=>enable((v as {managed:boolean}).managed===true)).catch(()=>enable(false));
+    if(new URLSearchParams(location.search).get("session")==="1" || location.protocol==="https:"){
+      void resume().then(end=>{until(end);signIn("@session");}).catch(()=>report("Session expired. Sign in again."));
+    }
+  },[]);
+  useEffect(()=>{
+    function expire(){connect(undefined);report("Session expired. Sign in again.");}
+    window.addEventListener("sessionexpired",expire);
+    const timer=session?.token==="@session"?setTimeout(expire,Math.max(0,expires-Date.now())):undefined;
+    return ()=>{clearTimeout(timer);window.removeEventListener("sessionexpired",expire);};
+  },[session,expires]);
   if (!session) return <section className="work">
     <h2>Authentication required</h2>
+    {managed && <a href="/api/v1/auth/login">Sign in with identity provider</a>}
     <p>Use an authorized short-lived access token for this session. Only synthetic test data is permitted. Reloading requires authentication again.</p>
     <form className="tools" onSubmit={e=>{
       e.preventDefault();
       const token = String(new FormData(e.currentTarget).get("token")).trim();
+      const invite=String(new FormData(e.currentTarget).get("invite")).trim();
       e.currentTarget.reset();
-      wait(true); report("");
-      identify(token).then(orgs=>{choose(orgs[0].id); connect({token,orgs});})
-        .catch(err=>report(reason(err))).finally(()=>wait(false));
+      signIn(token||"@session",invite);
     }}>
-      <label>Access token<input name="token" autoComplete="off" type="password" required maxLength={8192}/></label>
+      <label>Access token<input name="token" autoComplete="off" type="password" required={!expires} maxLength={8192}/></label>
+      <label>Invitation token (optional)<input name="invite" type="password" autoComplete="off" maxLength={128}/></label>
       <button className="btn" disabled={busy}>Connect</button>
     </form>
     {error && <p role="alert">{error}</p>}
@@ -37,8 +61,14 @@ export function Portfolio() {
     <h2>Organization portfolio</h2>
     <div className="tools"><select aria-label="Organization" value={org} onChange={e=>choose(e.target.value)}>
       {session.orgs.map(o=><option key={o.id} value={o.id}>{o.name} · {o.role}</option>)}
-    </select><button onClick={()=>connect(undefined)}>Disconnect</button></div>
-    <Records key={org} token={session.token} org={org} writable={session.orgs.find(o=>o.id===org)?.role!=="viewer"}/>
+    </select><button onClick={()=>{
+      if(session.token==="@session")void enterprise("/auth/logout",{method:"POST",headers:{Authorization:"Bearer @session"}})
+        .catch(()=>report("Server logout unavailable. Close the browser session."));
+      connect(undefined);until(0);
+    }}>Disconnect</button></div>
+    <Administration key={"admin"+org} account={{org,token:session.token,role:session.orgs.find(o=>o.id===org)!.role,name:session.orgs.find(o=>o.id===org)!.name}}/>
+    {mode==="assets"?<Records key={org} token={session.token} org={org} writable={session.orgs.find(o=>o.id===org)?.role!=="viewer"}/>:
+      <Automation key={org} compact={mode==="status"} account={{org,token:session.token,role:session.orgs.find(o=>o.id===org)!.role,name:session.orgs.find(o=>o.id===org)!.name}}/>}
   </section>;
 }
 

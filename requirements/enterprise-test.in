@@ -1,2 +1,3 @@
 -r enterprise.in
 pytest==9.2.0
+pypdf>=6,<8

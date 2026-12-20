@@ -9,6 +9,16 @@ It is deployed on [⬤CycloneSense](https://cyclonesense.vercel.app)
 > <img width="1900" height="947" alt="image" src="https://github.com/user-attachments/assets/c129437e-22bc-465b-b044-8b6c1e82f254" />
 
 
+## Enterprise administration and automation
+
+Use the isolated enterprise Compose setup below with a fresh database. Before migration, set a fourth independent random hexadecimal password for WORKER_PASSWORD if using automation. Revision 006 is required. OIDC_ISSUER, OIDC_AUDIENCE and OIDC_PUBLIC_KEY support the short-lived signed bearer fixture. For managed login use the [same-origin HTTPS session configuration](docs/enterprise/batch-04-saas-automation/01_IDENTITY_SAAS_AND_TENANT_SECURITY.md). No provider is provisioned. Keep credentials outside the repository.
+
+In Coastal Assets connect an authorized test account, register a synthetic site and screen a historical storm. In Alerts and Reports select the saved assessment, create a distance rule, evaluate due rules and inspect the inbox. Generate a PDF or CSV from the selected evidence. The owner can inspect usage, invitations and scoped read keys in organization settings.
+
+For a disposable pilot only, the migration owner must provision a synthetic service user and authorize its organization in worker_assignments. Set SCHEDULER_ENABLED=true and FIXTURE_INGESTION=true in that isolated shell and run `docker compose --profile automation up -d --wait worker`. Stop with `docker compose --profile automation stop worker`. This processes a local fixture only. Email and webhook adapters use test sinks.
+
+Run `npm run quality` with CHROMIUM_BIN configured. The enterprise CI job runs `bash scripts/check_enterprise.sh` on an ephemeral Linux runner with test-only credentials and automatic volume disposal. See [Batch 4 evidence and recovery](docs/enterprise/batch-04-saas-automation/00_IMPLEMENTATION_SUMMARY.md).
+
 ## Matched evaluation and asset screening
 
 Use a clean Python 3.12 environment with the pinned trajectory Linux lock for the offline comparison. Keep output outside the checkout.
@@ -18,7 +28,7 @@ python -m app.evaluation --output /tmp/cyclone-evaluation.json
 python -m ml.preflight --config ml/replay-plan.json --report /tmp/cyclone-evaluation.json --output /tmp/cyclone-plan
 ```
 
-Preflight requires a new directory and never trains. In the isolated enterprise setup below, migrate through 004 and import the pinned storms. Start the research API with `docker compose --profile research up -d --wait api`. In a separate enterprise environment with the isolated migration owner URL, register a reviewed report using `python -m app.enterprise.register /tmp/cyclone-evaluation.json`. Open Forecast Lab for the comparison or select a saved synthetic site and historical storm in Coastal Assets. Screening measures proximity only. See [Batch 3 evidence](docs/enterprise/batch-03-ml-geospatial/00_IMPLEMENTATION_SUMMARY.md).
+Preflight requires a new directory and never trains. In the isolated enterprise setup below, migrate through 006 and import the pinned storms. Start the research API with `docker compose --profile research up -d --wait api`. In a separate enterprise environment with the isolated migration owner URL, register a reviewed report using `python -m app.enterprise.register /tmp/cyclone-evaluation.json`. Open Forecast Lab for the comparison or select a saved synthetic site and historical storm in Coastal Assets. Screening measures proximity only. See [Batch 3 evidence](docs/enterprise/batch-03-ml-geospatial/00_IMPLEMENTATION_SUMMARY.md).
 
 ## Enterprise API and persistent assets
 
