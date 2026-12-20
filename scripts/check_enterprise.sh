@@ -8,6 +8,8 @@ export COMPOSE_FILE=docker-compose.yml:compose.enterprise.yml
 export TEST_KEY="$RUNNER_TEMP/enterprise-test.pem"
 export OIDC_ISSUER=https://fixture.invalid OIDC_AUDIENCE=enterprise-ci
 export POSTGRES_PASSWORD="$(openssl rand -hex 24)"
+export WORKER_PASSWORD="$(openssl rand -hex 24)"
+export WORKER_URL="postgresql+psycopg://cyclone_worker:$WORKER_PASSWORD@127.0.0.1:15432/cyclone"
 export API_PASSWORD="$(openssl rand -hex 24)"
 export IMPORT_PASSWORD="$(openssl rand -hex 24)"
 export MIGRATION_URL="postgresql+psycopg://postgres:$POSTGRES_PASSWORD@127.0.0.1:15432/cyclone"
@@ -17,7 +19,7 @@ export SNAPSHOT_DIR="$RUNNER_TEMP/snapshots"
 export CHROMIUM_BIN="$(command -v google-chrome)"
 export OIDC_PUBLIC_KEY="$(python tests/enterprise/setup.py)"
 test -n "$OIDC_PUBLIC_KEY"
-trap 'docker compose --profile research down --volumes; rm -f "$TEST_KEY" "$TEST_KEY.token"' EXIT
+trap 'docker compose --profile research --profile automation down --volumes; rm -f "$TEST_KEY" "$TEST_KEY.token"' EXIT
 docker compose up -d --wait postgres
 docker compose build migrate enterprise web
 python -m alembic upgrade 004
@@ -41,6 +43,16 @@ python -m pytest -s -q tests/enterprise/check_*.py --tb=short
 docker compose run --rm importer run --source ibtracs
 docker compose run --rm importer run --source gdacs-demo --input gdacs.json
 docker compose run --rm importer status
+export SCHEDULER_ENABLED=true SCHEDULE_SECONDS=10 FIXTURE_INGESTION=true
+docker compose --profile automation up -d --wait worker
+docker compose exec -T worker python -c 'import os; assert os.getuid()!=0'
+docker image inspect --format 'Worker bytes {{.Size}}' "$(docker compose images -q worker)"
+docker compose restart worker
+docker compose --profile automation up -d --wait worker
+sleep 12
+docker compose logs worker
+docker compose exec -T postgres psql -U postgres -d cyclone -Atc "select count(*) from jobs where status='succeeded' and detail->>'fixture' is not null" | grep -E '^[1-9][0-9]*$'
+docker compose stop worker
 node tests/enterprise/browser.mjs create
 docker compose restart enterprise
 docker compose up -d --wait enterprise

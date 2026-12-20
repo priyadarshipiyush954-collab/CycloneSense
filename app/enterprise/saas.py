@@ -163,6 +163,7 @@ def install(router,T,DB,identity):
         counts = dict(c.execute(text("""SELECT metric,used FROM usage_month WHERE org_id=:org
           AND period=date_trunc('month',now())::date"""),x).all())
         counts["assets"] = c.scalar(text("SELECT count(*) FROM assets WHERE org_id=:org AND NOT archived"),x)
+        counts["rules"] = c.scalar(text("SELECT count(*) FROM alert_rules WHERE org_id=:org AND enabled"),x)
         if x["role"]=="owner":
             counts["members"] = c.scalar(text("SELECT count(*) FROM roster(:org)"),x)
             counts["keys"] = c.scalar(text("SELECT count(*) FROM machine_keys WHERE org_id=:org AND NOT revoked AND expires>now()"),x)

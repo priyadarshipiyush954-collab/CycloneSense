@@ -6,7 +6,7 @@ from typing import Annotated, Literal
 from uuid import UUID, uuid4
 
 from fastapi import APIRouter
-from . import access, saas
+from . import access, saas, automation
 from . import catalog, predictions, spatial
 from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request, Response
 from fastapi.exceptions import RequestValidationError
@@ -299,7 +299,7 @@ def health() -> dict[str,bool]:
 
 @app.get(prefix+"/ready")
 def ready(conn=DB) -> dict[str,bool]:
-    if conn.scalar(text("SELECT version_num FROM alembic_version")) != "005":
+    if conn.scalar(text("SELECT version_num FROM alembic_version")) != "006":
         raise HTTPException(503,"migration_required")
     return {"database":True}
 
@@ -411,4 +411,5 @@ def layers(ctx=T) -> dict:
 
 router = APIRouter(prefix=prefix)
 saas.install(router,T,DB,identity)
+automation.install(router,T,DB)
 app.include_router(router)
