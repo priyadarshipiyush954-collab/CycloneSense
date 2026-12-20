@@ -45,7 +45,7 @@ def test_registry():
     model = next(m for m in versions if m["code"]=="numpy")
     result = httpx.get(BASE+"/models/"+model["id"]+"/evaluations").json()[0]["evidence"]
     assert result["artifact"]==model["artifact_sha256"]
-    assert {v["overall"]["n"] for v in result["metrics"].values()}=={392}
+    assert {v["overall"]["n"] for v in result["metrics"].values()}=={304}  # (36 - 11 + 24 - 11) complete windows times eight leads
     with pytest.raises(ProgrammingError),api.engine.begin() as conn:
         conn.execute(text("UPDATE model_versions SET code='changed' WHERE code='numpy'"))
 

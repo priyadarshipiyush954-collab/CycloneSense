@@ -89,7 +89,7 @@ def evaluate(revision):
             inputs = [dict(lat=f["lat"],lon=f["lon"],wind_kt=f["wind_kt"],pressure_hpa=f["pressure_hpa"],
                            timestamp=f["time"]+"Z",inputSource="ibtracs") for f in fixes[i-3:i+1]]
             forecast = engine.forecast(storm["id"],inputs)
-            if forecast["runtime"]!="numpy" or engine.identity!=PINS[0].sha256 or forecast["source"]!="trained-sequence-model":
+            if len(forecast["waypoints"])!=8 or forecast["runtime"]!="numpy" or engine.identity!=PINS[0].sha256 or forecast["source"]!="trained-sequence-model":
                 raise ValueError("pinned model unavailable")
             a,b = inputs[-2:]
             for j,p in enumerate(forecast["waypoints"],1):
