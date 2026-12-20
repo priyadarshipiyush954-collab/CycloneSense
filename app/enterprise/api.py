@@ -37,6 +37,10 @@ def error(request, status, code):
 async def request_id(request: Request, call_next):
     request.state.rid = uuid4()
     try:
+        if request.method in ("POST","PATCH","DELETE"):
+            size = request.headers.get("content-length","0")
+            if not size.isdigit() or int(size)>65536 or "transfer-encoding" in request.headers:
+                raise HTTPException(413,"request_too_large")
         if request.url.path not in (prefix+"/health",prefix+"/ready"):
             from starlette.concurrency import run_in_threadpool
             await run_in_threadpool(access.rate,limiter,"peer:"+request.client.host,4 if "/auth/" in request.url.path else 1)
@@ -48,6 +52,9 @@ async def request_id(request: Request, call_next):
     except Exception:
         response = error(request, 500, "internal_error")
     response.headers["X-Request-ID"] = str(request.state.rid)
+    response.headers["X-Content-Type-Options"]="nosniff"
+    response.headers["X-Frame-Options"]="DENY"
+    response.headers["Referrer-Policy"]="no-referrer"
     response.headers["Cache-Control"] = "no-store"
     logging.getLogger("uvicorn.error").info("request_id=%s status=%d", request.state.rid, response.status_code)
     return response
@@ -412,7 +419,9 @@ def layers(ctx=T) -> dict:
 @app.get(prefix+"/approvals")
 def approvals() -> list[dict]:
     return [dict(capability=name,engineering=state,scientific="unvalidated",
-                 authorization="unresolved",eligible=False,owner=None,limitation=note)
+                 authorization="unresolved",eligible=False,owner=None,approval_date=None,limitation=note,
+                 evidence_required="Independent validation and documented source rights for "+name,
+                 review="Reassess on source, model, domain or permission change")
             for name,state,note in (
               ("provider monitoring","conditional","Event centroids lack timed fixes"),
               ("historical replay","available","Small retrospective archive"),

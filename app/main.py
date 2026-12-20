@@ -1,5 +1,6 @@
 """FastAPI entry point for CycloneSense AI."""
 from __future__ import annotations
+import os
 import hashlib, io, logging, threading, time
 from fastapi.responses import JSONResponse
 from fastapi.exceptions import RequestValidationError
@@ -105,7 +106,7 @@ def analyze_uploaded_image(data: bytes) -> dict:
     }
 
 app = FastAPI(title="CycloneSense AI", description="Cyclone image analysis and short-term forecasting.", version="1.3.0")
-app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_credentials=False, allow_methods=["*"], allow_headers=["*"])
+app.add_middleware(CORSMiddleware, allow_origins=os.environ.get("RESEARCH_ORIGINS","").split(","), allow_credentials=False, allow_methods=["GET","POST"], allow_headers=["Content-Type"])
 
 @app.get("/ready")
 def readiness():

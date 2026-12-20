@@ -6,6 +6,19 @@ async function startServer() {
   const app = express();
   const PORT = Number(process.env.PORT) || 3000;
 
+  app.disable("x-powered-by");
+  if (process.env.NODE_ENV==="production") app.use((_req,res,next)=>{
+    res.set({
+    "Content-Security-Policy": "default-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'; style-src 'self'; style-src-attr 'unsafe-inline'; img-src 'self' data: blob: https://gibs.earthdata.nasa.gov; connect-src 'self' https://api.open-meteo.com https://gibs.earthdata.nasa.gov",
+    "Referrer-Policy": "no-referrer",
+    "X-Frame-Options": "DENY",
+    "X-Content-Type-Options": "nosniff",
+    "Permissions-Policy": "camera=(), microphone=(), geolocation=()",
+    "Strict-Transport-Security": "max-age=31536000"
+});
+    if(process.env.LOCAL_STACK==="1")res.set("Content-Security-Policy",String(res.get("Content-Security-Policy"))+" http://127.0.0.1:8100");
+    next();
+  });
   registerMonitoring(app);
 
   if (process.env.NODE_ENV !== "production") {

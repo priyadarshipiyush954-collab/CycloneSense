@@ -30,6 +30,8 @@ jobs:
           git diff --exit-code -- package-lock.json
           npm ls --all > /dev/null
           export CHROMIUM_BIN=$(command -v google-chrome)
+          npm audit --audit-level=high
+          npm sbom --sbom-format cyclonedx > "$RUNNER_TEMP/node.cdx.json"
           npm run quality
           test "$(find docs/enterprise/stage-02-5-foundation/2.5.5-frontend-quality -name '*.md' -size +0c | wc -l)" = 10
           test "$(find docs/enterprise/stage-02-5-foundation/2.5.4-reproducible-runtime -name '*.md' -size +0c | wc -l)" = 10
@@ -50,6 +52,7 @@ jobs:
         with:
           python-version: '3.12.14'
       - run: |
+          python scripts/release_scan.py
           python -m venv .light
           .light/bin/python -m pip install --only-binary=:all: --require-hashes -r requirements/locks/trajectory-linux.txt
           .light/bin/python -m pip check

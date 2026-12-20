@@ -1,4 +1,7 @@
 services:
+  web:
+    environment:
+      LOCAL_STACK: "1"
   api:
     profiles: [research]
   postgres:

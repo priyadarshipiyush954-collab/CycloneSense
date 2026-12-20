@@ -36,6 +36,18 @@ class HazardLayer(BaseModel):
     authorization: Literal["synthetic", "pending", "denied"]
     eligible: Literal[False] = False
 
+    crs: Literal["EPSG:4326"] = "EPSG:4326"
+    quality: Literal["unknown","rejected","reviewed"] = "unknown"
+    expires: AwareDatetime | None = None
+
+    def metadata_ready(self,when):
+        units = {"wind":{"kt","m/s"},"rainfall":{"mm"},"wave":{"m"},"surge":{"m"},"flood":{"m"}}
+        return bool(self.provider.strip() and self.revision.strip() and self.nodata.strip()
+                    and self.quality=="reviewed" and self.units in units[self.product]
+                    and self.expires and self.valid_at<=when<self.expires
+                    and (self.product not in ("surge","flood") or self.datum)
+                    and self.bounds and self.coverage(*self.bounds[:2])=="covered")
+
     def coverage(self, lon, lat, missing=False):
         if not self.bounds:
             return "unknown"
