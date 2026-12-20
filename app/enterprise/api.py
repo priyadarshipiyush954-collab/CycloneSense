@@ -102,7 +102,7 @@ def callback(request: Request,state:str,code:str,conn=DB):
 def session(request: Request,who=Depends(identity,scope="function"),conn=DB):
     d = access.bind(conn,request.cookies.get(access.cookie,""))
     expiry = conn.scalar(text("SELECT expires FROM sessions WHERE digest=:d"),dict(d=d))
-    if not expiry:
+    if not expiry or not hasattr(request.state,"csrf"):
         raise HTTPException(401,"session_required")
     return {"csrf":request.state.csrf,"expires":expiry}
 

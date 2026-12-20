@@ -28,7 +28,7 @@ try {
     await click("Save record");
     await record.waitFor();
     await record.click();
-    await page.getByLabel("Storm",{exact:true}).selectOption({label:"GAJA · ibtracs"});
+    await page.getByRole("combobox",{name:"Storm",exact:true}).selectOption({label:"GAJA · ibtracs"});
     await click("Screen site");
     await page.getByText(/Closest distance/).waitFor();
     await page.getByLabel("Track source").selectOption("replay");
@@ -39,13 +39,13 @@ try {
     await page.goto("http://127.0.0.1:3000/?view=reports");
     await page.getByLabel("Access token").fill(readFileSync(process.env.TEST_KEY+".token","utf8"));
     await click("Connect");
-    const evidence=page.getByLabel("Assessment evidence");
+    const evidence=page.getByRole("combobox",{name:/Assessment evidence/});
     await page.getByLabel("Rule name").fill("Pilot replay");
     const choice=await evidence.locator("option").filter({hasText:"GAJA · historical"}).first().getAttribute("value");
     await evidence.selectOption(choice);
     await page.getByLabel("Distance filter (km)").fill("2000");
     await click("Create rule");
-    await page.getByText(/Pilot replay · historical/).waitFor();
+    await page.getByText(/Pilot replay · historical/).first().waitFor();
     await click("Evaluate due rules");
     await page.locator("summary").filter({hasText:/^open · historical_best_track.*inbox/}).first().click();
     await click("Acknowledge");
@@ -59,7 +59,7 @@ try {
     }
     await page.getByText("Organization settings and usage").click();
     await click("Refresh settings");
-    await page.getByText(/reports · [0-9]+ used/).waitFor();
+    await page.getByText(/reports · [0-9]+ used/).first().waitFor();
     await click("Create 30-day key");
     const secret=page.getByLabel("One-time secret");
     await secret.waitFor();

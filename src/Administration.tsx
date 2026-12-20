@@ -23,6 +23,11 @@ export function Administration({account}:{account:Account}){
   const [data,set]=useState<Data>();
   const [message,notify]=useState("");
   const [secret,reveal]=useState("");
+  useEffect(()=>{
+    if(!secret)return;
+    const timeout=setTimeout(()=>reveal(""),60000);
+    return ()=>clearTimeout(timeout);
+  },[secret]);
   const [revision,reload]=useState(0);
   const [busy,wait]=useState(false);
   const {org,role,name,token}=account;
@@ -44,7 +49,7 @@ export function Administration({account}:{account:Account}){
     }catch{notify("Change rejected. Check permissions, limits and final owner protection.");}
     finally{wait(false);}
   }
-  return <details><summary>Organization settings and usage</summary>
+  return <details onToggle={e=>{if(!e.currentTarget.open)reveal("");}}><summary>Organization settings and usage</summary>
     <fieldset disabled={busy} className="records">
       <p role="status">{message}</p>
       <button onClick={()=>reload(i=>i+1)}>Refresh settings</button>

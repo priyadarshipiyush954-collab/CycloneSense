@@ -16,6 +16,9 @@ import jwt
 from sqlalchemy import text
 
 cookie = "__Host-cyclone"
+RATE = int(os.getenv("RATE_PER_MINUTE","600"))
+if not 1 <= RATE <= 100000:
+    raise ValueError("RATE_PER_MINUTE must be between 1 and 100000")
 cache = {}
 lock = Lock()
 scopes = {"assets:read","storms:read","assessments:read","predictions:read","reports:read"}
@@ -39,7 +42,7 @@ def rate(engine, key, factor=1):
         n = conn.scalar(text("""INSERT INTO buckets AS b VALUES(:d,floor(extract(epoch from now())/60),1)
           ON CONFLICT(digest) DO UPDATE SET minute=excluded.minute,
           hits=CASE WHEN b.minute=excluded.minute THEN b.hits+1 ELSE 1 END RETURNING hits"""),dict(d=d))
-    if n > max(1,int(os.getenv("RATE_PER_MINUTE","600"))//factor):
+    if n > max(1,RATE//factor):
         raise HTTPException(429,"rate_limit")
 
 
@@ -91,10 +94,11 @@ def verify(raw, audience, nonce=None):
         key = provider()["keys"].get(kid) or provider(True)["keys"][kid]
     claims = jwt.decode(raw,key,algorithms=["RS256"],issuer=issuer,audience=audience,
                         options={"require":["iss","sub","aud","exp"]})
-    if not claims["sub"] or len(claims["sub"])>255:
+    if not isinstance(claims["sub"],str) or not claims["sub"] or len(claims["sub"])>255:
         raise ValueError()
     if nonce is not None:
-        if claims["nonce"]!=nonce or claims.get("azp",audience)!=audience or not claims.get("iat"):
+        if claims["nonce"]!=nonce or claims.get("azp",audience)!=audience or not claims.get("iat") or (
+                isinstance(claims["aud"],list) and len(claims["aud"])>1 and claims.get("azp")!=audience):
             raise ValueError()
     elif claims.get("token_use","access")!="access" or (managed() and
             os.environ["OIDC_CLIENT_ID"] in ([claims["aud"]] if isinstance(claims["aud"],str) else claims["aud"])):

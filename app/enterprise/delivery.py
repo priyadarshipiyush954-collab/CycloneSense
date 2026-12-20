@@ -7,6 +7,7 @@ import json
 import os
 import re
 import secrets
+import ssl
 from urllib.parse import urlsplit
 
 from sqlalchemy import text
@@ -52,15 +53,17 @@ def email(payload, address, smtp):
     msg["Subject"] = "CycloneSense | Test screening"
     msg.set_content(f"{payload['classification']} · {payload['distance_km']} km\n"
         f"Geometric proximity only. No physical hazard or official advisory.\n/?view=reports#alert-{payload['id']}")
-    with smtp(os.getenv("SMTP_HOST","smtp.invalid"),465,timeout=3) as client:
+    # The injected factory follows smtplib.SMTP_SSL. Runtime wiring supplies only Sink.
+    with smtp(os.getenv("SMTP_HOST","smtp.invalid"),465,timeout=3,context=ssl.create_default_context()) as client:
         if os.getenv("SMTP_USERNAME"):
             client.login(os.environ["SMTP_USERNAME"],os.environ["SMTP_PASSWORD"])
         client.send_message(msg)
 
 
 class Sink:
-    def __init__(self,*args,**kwargs):
-        pass
+    def __init__(self,host,port,*,timeout,context):
+        if port!=465 or timeout>3 or not context.check_hostname or context.verify_mode!=ssl.CERT_REQUIRED:
+            raise ValueError("insecure_mail")
 
     def __enter__(self):
         return self

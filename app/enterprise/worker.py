@@ -15,7 +15,7 @@ stop = threading.Event()
 
 
 def tick(db,now,seconds,importer=None):
-    slot = int(now.timestamp())//seconds
+    slot = (int(now.timestamp())//seconds)*seconds
     with db.begin() as c:
         if not c.scalar(text("SELECT pg_try_advisory_xact_lock(74532788)")):
             return 0
@@ -27,7 +27,7 @@ def tick(db,now,seconds,importer=None):
         ingestion = None
         for row in assignments:
             x = dict(org=row.org_id,actor=row.actor,rid=uuid4(),principal=None,slot=slot,now=now,
-                     next=datetime.fromtimestamp((slot+1)*seconds,timezone.utc))
+                     next=datetime.fromtimestamp(slot+seconds,timezone.utc))
             c.execute(text("SELECT set_config('app.org',:id,true)"),dict(id=str(row.org_id)))
             id = c.scalar(text("""INSERT INTO jobs AS j(org_id,status,started,next_run,slot,attempts)
               VALUES(:org,'running',:now,:next,:slot,1) ON CONFLICT(org_id,slot)

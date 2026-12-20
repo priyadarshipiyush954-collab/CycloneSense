@@ -91,6 +91,16 @@ def test_automation():
                 assert delivery.process(db,x,clock,timeout)==0
             row = db.execute(text("SELECT status,failure FROM outbox WHERE alert=:id"),recent).first()
             assert tuple(row)==("failed","transport_unavailable")
+        with OWNER.connect() as db:
+            db.execute(text("UPDATE feed_health SET snapshot_id=NULL WHERE snapshot_id=:snapshot_id"),a)
+            from app.enterprise.automation import supersede
+            supersede(db,dict(org=site["org_id"]))
+            assert db.scalar(text("SELECT status FROM alerts WHERE id=:id"),recent)=="superseded"
         assert c.post("/alerts/"+recent["id"]+"/resolve").status_code==200
         assert c.patch("/assets/"+site["id"],headers={"If-Match":'"1"'},json=dict(lat=16)).status_code==200
         assert c.get(path).json()["status"]=="superseded"
+        base = c.get("/predictions").json()[0]
+        assert c.post("/assessments",json=dict(request,kind="prediction",prediction_id=base["id"])).status_code==201
+        assert c.post("/alert-rules",json=dict(rule,kind="prediction",threshold=2000)).status_code==200
+        assert c.post("/evaluate").json()["created"]==1
+        assert c.get("/alerts").json()[0]["evidence"]["classification"]=="experimental_prediction"

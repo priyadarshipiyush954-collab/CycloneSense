@@ -124,7 +124,7 @@ def test_machine():
 
 
 def test_atomic(monkeypatch):
-    monkeypatch.setenv("RATE_PER_MINUTE","3")
+    monkeypatch.setattr(access,"RATE",3)
     def count(i):
         try:
             access.rate(api.limiter,"test")

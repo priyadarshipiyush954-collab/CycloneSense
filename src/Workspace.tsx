@@ -28,7 +28,7 @@ const models = [
 export function useServices() {
   const [backend,setBackend] = useState<Info[]>([]);
   useEffect(()=>{
-    void Promise.all(["/health","/ready"].map(path=>enterprise(path).then(object).catch(()=>({})))).then(setBackend);
+    void Promise.all(["/health","/ready","/capabilities"].map(path=>enterprise(path).then(object).catch(()=>({})))).then(setBackend);
   },[]);
   const [data, setData] = useState<Info[]>([]);
   useEffect(() => {
@@ -48,6 +48,8 @@ export function useServices() {
   const capabilities = Array.isArray(api.capabilities) ? api.capabilities.map(object) : [];
   const release = object(api.release);
   return {
+    identity:backend[2]?.managed===true?"Managed configuration present · hosted verification pending":
+      backend[2]?.identityConfigured===true?"Bearer verification configured":backend[2]?.identityConfigured===false?"Unconfigured":"Unknown",
     enterprise:backend[0]?.alive === true ? "Responding" : "Unknown",
     database:backend[1]?.database === true ? "Ready" : "Not verified",
     build:sha(build.commitSha), server:sha(object(health.release).commitSha), research:sha(release.commitSha),
@@ -70,7 +72,7 @@ export function useServices() {
 
 export function ServicePanel({services, feed, replay}: {services:ReturnType<typeof useServices>;feed:ActiveCycloneResult|null;replay:boolean}) {
   const rows = [
-    ["Enterprise API",services.enterprise],["Database readiness",services.database],
+    ["Enterprise API",services.enterprise],["Identity configuration",services.identity],["Database readiness",services.database],
     ["Monitoring liveness",services.live],["Monitoring readiness",services.ready],["Research API",services.api],
     ["GDACS feed",feed?.state ?? "Unknown"],["Last successful retrieval",feed?.lastSuccess ?? "Unknown"],
     ["Historical replay",replay ? "Archive loaded" : "Not loaded"],["Official advisories","No integration"],
