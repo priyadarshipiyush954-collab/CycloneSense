@@ -82,3 +82,24 @@ jobs:
           npm ci --omit=dev --ignore-scripts --no-audit --no-fund
           export CHROMIUM_BIN=$(command -v google-chrome)
           bash scripts/check_containers.sh
+
+  enterprise:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12.14'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24.20.0'
+      - run: |
+          python -m venv "$RUNNER_TEMP/enterprise"
+          source "$RUNNER_TEMP/enterprise/bin/activate"
+          python -m pip install --require-hashes --only-binary=:all: -r requirements/locks/enterprise-test-linux.txt
+          python -m pip check
+          npm ci --ignore-scripts --no-audit --no-fund
+          bash scripts/check_enterprise.sh

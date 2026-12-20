@@ -1,0 +1,299 @@
+"""Independent ASGI entry point. No ML imports or startup migrations."""
+import logging
+import os
+from datetime import datetime
+from typing import Annotated, Literal
+from uuid import UUID, uuid4
+
+import jwt
+from . import catalog
+from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request, Response
+from fastapi.exceptions import RequestValidationError
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
+from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
+from pydantic import BaseModel, ConfigDict, Field
+from sqlalchemy import create_engine, text
+from sqlalchemy.exc import IntegrityError, SQLAlchemyError
+
+app = FastAPI(title="CycloneSense Enterprise", version="1")
+prefix = "/api/v1"
+origins = [x.strip() for x in os.getenv("ALLOWED_ORIGINS", "").split(",") if x.startswith(("https://","http://localhost:", "http://127.0.0.1:"))]
+app.add_middleware(CORSMiddleware, allow_origins=origins, allow_methods=["GET","POST","PATCH","DELETE"],
+                   allow_headers=["Authorization","Content-Type","If-Match","X-Organization"])
+url = os.getenv("DATABASE_URL")
+engine = create_engine(url, pool_size=4, max_overflow=2, pool_pre_ping=True, hide_parameters=True,
+                       connect_args={"connect_timeout": 4, "options":"-c timezone=UTC -c statement_timeout=5000"}) if url else None
+
+
+def error(request, status, code):
+    return JSONResponse({"code":code, "request_id":str(request.state.rid)}, status_code=status)
+
+
+@app.middleware("http")
+async def request_id(request: Request, call_next):
+    request.state.rid = uuid4()
+    try:
+        response = await call_next(request)
+    except Exception:
+        response = error(request, 500, "internal_error")
+    response.headers["X-Request-ID"] = str(request.state.rid)
+    response.headers["Cache-Control"] = "no-store"
+    logging.getLogger("uvicorn.error").info("request_id=%s status=%d", request.state.rid, response.status_code)
+    return response
+
+
+@app.exception_handler(HTTPException)
+async def http_error(request, exc):
+    return error(request, exc.status_code, exc.detail)
+
+
+@app.exception_handler(RequestValidationError)
+async def invalid(request, exc):
+    return error(request, 422, "invalid_input")
+
+
+@app.exception_handler(SQLAlchemyError)
+async def database_error(request, exc):
+    return error(request, 409, "constraint_conflict") if isinstance(exc, IntegrityError) else error(request,503,"database_unavailable")
+
+
+def database():
+    if engine is None:
+        raise HTTPException(503,"database_unconfigured")
+    with engine.begin() as conn:
+        safe = conn.scalar(text("""SELECT current_user='cyclone_api' AND NOT rolsuper AND NOT rolbypassrls
+            AND row_security_active('assets') FROM pg_roles WHERE rolname=current_user"""))
+        if not safe:
+            raise HTTPException(503,"unsafe_database_role")
+        yield conn
+
+
+DB = Depends(database, scope="function")
+
+
+def config():
+    return (os.getenv("OIDC_ISSUER"),os.getenv("OIDC_AUDIENCE"),os.getenv("OIDC_PUBLIC_KEY","").replace("\\n","\n"))
+
+
+def identity(token: HTTPAuthorizationCredentials | None = Depends(HTTPBearer(auto_error=False))):
+    issuer, audience, key = config()
+    if not all((issuer,audience,key)):
+        raise HTTPException(503,"identity_unconfigured")
+    if not token:
+        raise HTTPException(401,"authentication_required")
+    try:
+        claims = jwt.decode(token.credentials, key, algorithms=["RS256"], issuer=issuer, audience=audience,
+                            options={"require":["iss","aud","exp","sub"]})
+        if not isinstance(claims["sub"],str) or not claims["sub"].strip():
+            raise ValueError()
+        return issuer, claims["sub"]
+    except (jwt.PyJWTError, TypeError, ValueError):
+        raise HTTPException(401,"invalid_token") from None
+
+
+def member(who=Depends(identity), conn=DB):
+    conn.execute(text("SELECT set_config('app.iss',:iss,true),set_config('app.sub',:sub,true)"),
+                 {"iss":who[0], "sub":who[1]})
+    rows = conn.execute(text("""SELECT u.id AS actor,o.id,o.name,m.role FROM users u
+        JOIN organization_memberships m ON m.user_id=u.id JOIN organizations o ON o.id=m.org_id
+        WHERE u.issuer=:iss AND u.subject=:sub ORDER BY o.id LIMIT 101"""), {"iss":who[0],"sub":who[1]}).mappings().all()
+    if not rows:
+        raise HTTPException(403,"membership_required")
+    return rows
+
+
+class Organization(BaseModel):
+    id: UUID
+    name: str
+    role: str
+
+
+class Me(BaseModel):
+    id: UUID
+    organizations: list[Organization]
+
+
+@app.get(prefix+"/me")
+def me(rows=Depends(member, scope="function")) -> Me:
+    return Me(id=rows[0].actor, organizations=[Organization.model_validate(r) for r in rows[:100]])
+
+
+@app.get(prefix+"/organizations")
+def organizations(rows=Depends(member, scope="function")) -> list[Organization]:
+    return [Organization.model_validate(r) for r in rows[:100]]
+
+
+@app.get(prefix+"/organizations/{org_id}")
+def organization(org_id: UUID, rows=Depends(member, scope="function")) -> Organization:
+    for row in rows:
+        if row.id == org_id:
+            return Organization.model_validate(row)
+    raise HTTPException(404,"not_found")
+
+
+def tenant(request: Request, x_organization: UUID | None = Header(None), rows=Depends(member, scope="function"), conn=DB):
+    if x_organization is None and len(rows)>1:
+        raise HTTPException(400,"choose_organization")
+    row = next((r for r in rows if x_organization is None or x_organization == r.id),None)
+    if not row:
+        raise HTTPException(403,"membership_required")
+    if request.method != "GET" and row.role not in ("owner","analyst"):
+        raise HTTPException(403,"read_only")
+    conn.execute(text("SELECT set_config('app.org',:id,true)"),{"id":str(row.id)})
+    return {"org":row.id,"actor":row.actor,"rid":request.state.rid}
+
+
+Kind = Literal["Port","Warehouse","Logistics terminal","Industrial facility","Coastal infrastructure"]
+Name = Annotated[str,Field(min_length=1,max_length=100)]
+Lat = Annotated[float,Field(ge=-90,le=90,strict=True)]
+Lon = Annotated[float,Field(ge=-180,le=180,strict=True)]
+
+
+class Changes(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True, allow_inf_nan=False)
+    name: Name | None = None
+    kind: Kind | None = None
+    lat: Lat | None = None
+    lon: Lon | None = None
+
+
+class Create(Changes):
+    name: Name
+    kind: Kind
+    lat: Lat
+    lon: Lon
+
+
+class Asset(Create):
+    id: UUID
+    org_id: UUID
+    version: int
+    created_at: datetime
+    updated_at: datetime
+
+
+class Portfolio(BaseModel):
+    items: list[Asset]
+    more: bool
+
+
+FIELDS = "id,org_id,name,kind,lat,lon,version,created_at,updated_at"
+WHERE = " WHERE id=:id AND org_id=:org AND NOT archived"
+T = Depends(tenant, scope="function")
+Limit = Annotated[int,Query(ge=1,le=100)]
+Offset = Annotated[int,Query(ge=0,le=100000)]
+
+
+@app.get(prefix+"/assets")
+def assets(q: Annotated[str,Query(max_length=100)]="", kind: Kind | None=None,
+           limit: Limit=25, offset: Offset=0, ctx=T, conn=DB) -> Portfolio:
+    rows = conn.execute(text(f"""SELECT {FIELDS} FROM assets WHERE org_id=:org AND NOT archived
+        AND strpos(lower(name),lower(:q))>0 AND (CAST(:kind AS text) IS NULL OR kind=:kind)
+        ORDER BY created_at DESC,id LIMIT :n OFFSET :offset"""),
+        dict(ctx,q=q,kind=kind,n=limit+1,offset=offset)).mappings().all()
+    return Portfolio(items=[Asset.model_validate(r) for r in rows[:limit]],more=len(rows)>limit)
+
+
+def get(conn, params, lock=False):
+    row = conn.execute(text(f"SELECT {FIELDS} FROM assets"+WHERE+(" FOR UPDATE" if lock else "")),params).mappings().first()
+    if row is None:
+        raise HTTPException(404,"not_found")
+    return Asset.model_validate(row)
+
+
+@app.get(prefix+"/assets/{id}")
+def asset(id: UUID, ctx=T, conn=DB) -> Asset:
+    return get(conn,dict(ctx,id=id))
+
+
+def record(conn, params, action):
+    conn.execute(text("""INSERT INTO asset_versions(org_id,asset_id,actor,version,document)
+      SELECT org_id,id,:actor,version,to_jsonb(a)-'position' FROM assets a WHERE id=:id AND org_id=:org"""),params)
+    conn.execute(text("""INSERT INTO audit_logs(org_id,asset_id,actor,action,request_id)
+      VALUES (:org,:id,:actor,:action,:rid)"""),dict(params,action=action))
+
+
+@app.post(prefix+"/assets",status_code=201)
+def create(body: Create, ctx=T, conn=DB) -> Asset:
+    params = dict(ctx,id=uuid4(),**body.model_dump())
+    conn.execute(text("INSERT INTO assets(id,org_id,name,kind,lat,lon) VALUES(:id,:org,:name,:kind,:lat,:lon)"),params)
+    record(conn,params,"create")
+    return get(conn,params)
+
+
+def locked(conn, ctx, id, tag):
+    row = get(conn,dict(ctx,id=id),True)
+    if tag != f'"{row.version}"':
+        raise HTTPException(412,"version_conflict")
+    return row
+
+
+@app.patch(prefix+"/assets/{id}")
+def update(id: UUID, body: Changes, if_match: str=Header(), ctx=T, conn=DB) -> Asset:
+    changes = body.model_dump(exclude_unset=True)
+    if not changes or None in changes.values():
+        raise HTTPException(422,"invalid_input")
+    params = dict(ctx,**locked(conn,ctx,id,if_match).model_dump())
+    params.update(changes)
+    conn.execute(text("""UPDATE assets SET name=:name,kind=:kind,lat=:lat,lon=:lon,
+        version=version+1,updated_at=now()"""+WHERE),params)
+    record(conn,params,"update")
+    return get(conn,params)
+
+
+@app.delete(prefix+"/assets/{id}",status_code=204)
+def archive(id: UUID, if_match: str=Header(), ctx=T, conn=DB):
+    locked(conn,ctx,id,if_match)
+    params = dict(ctx,id=id)
+    conn.execute(text("UPDATE assets SET archived=true,version=version+1,updated_at=now()"+WHERE),params)
+    record(conn,params,"archive")
+    return Response(status_code=204)
+
+
+@app.get(prefix+"/health")
+def health() -> dict[str,bool]:
+    return {"alive":True}
+
+
+@app.get(prefix+"/ready")
+def ready(conn=DB) -> dict[str,bool]:
+    if conn.scalar(text("SELECT version_num FROM alembic_version")) != "002":
+        raise HTTPException(503,"migration_required")
+    return {"database":True}
+
+
+@app.get(prefix+"/capabilities")
+def capabilities() -> dict[str,bool]:
+    return {"identityConfigured":all(config()),"databaseConfigured":engine is not None}
+
+
+@app.get(prefix+"/sources")
+def sources(conn=DB) -> list[catalog.Source]:
+    return conn.execute(text("SELECT * FROM data_sources ORDER BY code")).mappings().all()
+
+
+@app.get(prefix+"/feed-health")
+def feed_health(conn=DB) -> list[catalog.Health]:
+    return catalog.health(conn)
+
+
+@app.get(prefix+"/storms")
+def storms(limit: Limit=25, offset: Offset=0, ctx=T, conn=DB) -> list[catalog.Storm]:
+    return conn.execute(text(catalog.STORMS+" ORDER BY t.id LIMIT :n OFFSET :offset"),
+                        dict(n=limit,offset=offset)).mappings().all()
+
+
+@app.get(prefix+"/storms/{id}")
+def detail(id: UUID,ctx=T,conn=DB) -> catalog.Storm:
+    return catalog.storm(conn,id)
+
+
+@app.get(prefix+"/storms/{id}/observations")
+def observations(id: UUID,limit: Limit=25,offset: Offset=0,ctx=T,conn=DB) -> list[catalog.Observation]:
+    return catalog.records(conn,id,limit,offset,"observations")
+
+
+@app.get(prefix+"/storms/{id}/forecasts")
+def forecasts(id: UUID,limit: Limit=25,offset: Offset=0,ctx=T,conn=DB) -> list[catalog.Forecast]:
+    return catalog.records(conn,id,limit,offset,"forecasts")

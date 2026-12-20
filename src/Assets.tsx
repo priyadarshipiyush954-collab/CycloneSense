@@ -1,29 +1,20 @@
-import { useEffect, useRef, useState } from "react";
-import L from "leaflet";
+import { useState } from "react";
 import { categories, demoSites, type Site } from "./demoSites";
+import { SiteMap } from "./SiteMap";
+import { Portfolio } from "./Portfolio";
 
-function SiteMap({site}: {site: Site}) {
-  const ref = useRef<HTMLDivElement>(null);
-  const [failed, setFailed] = useState(false);
-  useEffect(() => {
-    const map = L.map(ref.current!, {scrollWheelZoom:false, maxZoom:9}).setView([site.lat,site.lon],5);
-    const observer = new ResizeObserver(() => map.invalidateSize());
-    observer.observe(ref.current!);
-    const ctl = new AbortController();
-    fetch("/coast.json", {signal:ctl.signal}).then(r => r.json()).then(g => {
-      if (!ctl.signal.aborted) L.geoJSON(g,{interactive:false,style:{color:"#386577",weight:2}}).addTo(map);
-    }).catch(() => { if (!ctl.signal.aborted) setFailed(true); });
-    L.circleMarker([site.lat,site.lon],{radius:8,color:"#fff",fillColor:"#004897",fillOpacity:1})
-      .bindTooltip("Synthetic site", {permanent:true}).addTo(map);
-    return () => { ctl.abort(); observer.disconnect(); map.remove(); };
-  }, [site]);
+export function Assets() {
+  const [privateMode, change] = useState(location.hash === "#organization");
   return <>
-    <div className="site-map" role="region" aria-label="Synthetic location map" ref={ref}/>
-    <small>{failed ? "Coastline unavailable" : "Natural Earth coastline"} · Location only. No physical risk assessment.</small>
+    <div className="tools">
+      <button aria-pressed={!privateMode} onClick={()=>{history.replaceState(null,"",location.pathname+location.search); change(false);}}>Synthetic demo</button>
+      <button aria-pressed={privateMode} onClick={()=>{history.replaceState(null,"","#organization"); change(true);}}>Saved sites</button>
+    </div>
+    {privateMode ? <Portfolio/> : <Demo/>}
   </>;
 }
 
-export function Assets() {
+function Demo() {
   const [store] = useState(demoSites);
   const [sites, setSites] = useState(store.list);
   const [id, select] = useState(sites[0].id);

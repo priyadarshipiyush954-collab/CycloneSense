@@ -27,3 +27,9 @@
 **/.env*
 **/node_modules/**
 **/__pycache__/**
+
+!app/enterprise/*.py
+!requirements/locks/enterprise-linux.txt
+!alembic.ini
+!migrations/**/*.py
+!migrations/env.py
