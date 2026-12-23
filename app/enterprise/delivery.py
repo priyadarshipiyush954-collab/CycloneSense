@@ -45,6 +45,21 @@ def webhook(payload, timestamp, transport, addresses, key):
         raise TimeoutError()
 
 
+def verify_test_receipt(headers, data, key, timestamp, seen):
+    # Fixture replay cache only. A real receiver needs persistent idempotency.
+    sent = int(headers["X-Time"])
+    if abs(timestamp-sent)>300 or len(data)>16384 or not key:
+        return False
+    expected = hmac.new(key,str(sent).encode()+b"."+data,hashlib.sha256).hexdigest()
+    if not hmac.compare_digest(expected,headers["X-Signature"]):
+        return False
+    event = json.loads(data)["id"]
+    if headers["X-Event"]!=event or event in seen:
+        return False
+    seen.add(event)
+    return True
+
+
 def email(payload, address, smtp):
     if not re.fullmatch(r"[a-zA-Z0-9._+-]{1,64}@example\.invalid",address):
         raise ValueError("recipient")

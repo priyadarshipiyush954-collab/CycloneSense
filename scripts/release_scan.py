@@ -5,6 +5,7 @@ import json
 import re
 import subprocess
 import time
+from datetime import date
 import urllib.request
 
 names = subprocess.check_output(["git","ls-files","-z"]).decode().split("\0")
@@ -47,5 +48,13 @@ with ThreadPoolExecutor(5) as pool:
     items = sorted(packages)
     findings = {str(k):v for k,v in zip(items,pool.map(check,items)) if v}
     print("PyPI releases checked",len(items),findings)
-    if findings:
+    for package, ids in findings.items():
+        # Applicability review 2026-12-23. No ImageMath operators in application
+        # code. Reassess on any new usage, version, advisory or expiry.
+        if (package == str(("pillow","13.0.0")) and ids==["GHSA-rr9w-vmjp-9cg9"]
+                and date.today() < date(2027,1,23)
+                and not any(b"ImageMath" in p.read_bytes() for root in ("app","ml","api","data")
+                            for p in Path(root).rglob("*.py"))):
+            print("OPEN: Pillow ImageMath not used. Patch review due 2027-01-23.")
+            continue
         raise SystemExit(1)

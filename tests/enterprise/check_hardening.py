@@ -13,6 +13,7 @@ from check_assets import BASE, auth
 def test_release_security():
     for bad in ("http://id.invalid","https://user@id.invalid","https://127.0.0.1","https://id.invalid/?redirect=x"):
         assert not access.trusted(bad)
+    assert not access.trusted("https://id.invalid#redirect")
     web = httpx.get("http://127.0.0.1:3000/")
     assert "frame-ancestors 'none'" in web.headers["content-security-policy"]
     assert web.headers["x-content-type-options"]=="nosniff"

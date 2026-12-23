@@ -26,6 +26,10 @@ def test_adapters():
     def send(ip,host,path,headers,raw,**opts):
         assert ip=="8.8.8.8" and not opts["redirects"]
         assert headers["X-Signature"]==hmac.new(key,b"123."+raw,hashlib.sha256).hexdigest()
+        seen=set()
+        assert delivery.verify_test_receipt(headers,raw,key,123,seen)
+        assert not delivery.verify_test_receipt(headers,raw,key,123,seen)
+        assert not delivery.verify_test_receipt(headers,raw,key,424,set())
         return 204,b""
     delivery.webhook(payload,123,send,["8.8.8.8"],key)
     with pytest.raises(ValueError):

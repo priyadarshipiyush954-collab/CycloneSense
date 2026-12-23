@@ -27,7 +27,7 @@ engine = create_engine(url, pool_size=4, max_overflow=2, pool_pre_ping=True, hid
                        connect_args={"connect_timeout": 4, "options":"-c timezone=UTC -c statement_timeout=5000"}) if url else None
 
 
-limiter = create_engine(url,hide_parameters=True,pool_size=3) if url else None
+limiter = create_engine(url,hide_parameters=True,pool_size=3,max_overflow=2,pool_pre_ping=True,connect_args={"connect_timeout":4}) if url else None
 
 def error(request, status, code):
     return JSONResponse(headers={"Retry-After":"60"} if status==429 else {},content={"code":code, "request_id":str(request.state.rid)}, status_code=status)

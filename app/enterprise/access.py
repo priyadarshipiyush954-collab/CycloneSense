@@ -183,6 +183,8 @@ def callback(request,conn,state,code):
             raise ValueError()
     except Exception:
         raise HTTPException(401,"login_failed") from None
+    if cookie in request.cookies:
+        conn.execute(text("DELETE FROM sessions WHERE digest=:d"),dict(d=bind(conn,request.cookies[cookie])))
     session = secrets.token_urlsafe(48)
     conn.execute(text("INSERT INTO sessions VALUES(:d,:iss,:sub,:csrf,now()+make_interval(secs=>:ttl))"),
                  dict(d=bind(conn,session),iss=claims["iss"],sub=claims["sub"],csrf=secrets.token_urlsafe(),ttl=ttl))
