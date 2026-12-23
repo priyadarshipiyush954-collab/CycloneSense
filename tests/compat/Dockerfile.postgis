@@ -1,0 +1,9 @@
+FROM postgres:16-bookworm
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    build-essential flex bison libxslt1-dev ca-certificates curl postgresql-server-dev-16 libgeos-dev libproj-dev \
+    libxml2-dev libjson-c-dev libprotobuf-c-dev protobuf-c-compiler libpcre2-dev pkg-config && \
+    curl -fsSL --retry 3 https://download.osgeo.org/postgis/source/postgis-3.4.6.tar.gz -o /tmp/postgis.tar.gz && \
+    echo '294dd4c778a9181be91e4ab305eec53c82ff57a9b7ac7a820fa1a89200436796  /tmp/postgis.tar.gz' | sha256sum -c - && \
+    tar -xzf /tmp/postgis.tar.gz -C /tmp && cd /tmp/postgis-3.4.6 && \
+    ./configure --with-pgconfig=/usr/lib/postgresql/16/bin/pg_config --without-raster --without-topology --without-sfcgal && \
+    make -j2 && make install

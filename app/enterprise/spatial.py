@@ -9,7 +9,7 @@ from fastapi import HTTPException
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field
 from sqlalchemy import text
 
-from . import catalog, predictions
+from . import access, catalog, predictions
 
 
 class Screen(BaseModel):
@@ -103,6 +103,8 @@ def closest(conn, lon, lat, pieces, radius):
 
 def track(conn, ctx, storm, kind, prediction_id):
     source = catalog.storm(conn, storm)
+    if access.cognito() and (source.code != "synthetic" or source.classification != "synthetic" or kind != "historical"):
+        raise HTTPException(403, "synthetic_only")
     if (kind == "prediction") != bool(prediction_id):
         raise HTTPException(422, "prediction_selection_required")
     health = next(h for h in catalog.health(conn) if h.code == source.code)
@@ -125,7 +127,7 @@ def track(conn, ctx, storm, kind, prediction_id):
         if current:
             if source.classification != "provider_reported" or health.state != "healthy":
                 raise HTTPException(503, "current_position_unavailable")
-        elif source.code != "ibtracs":
+        elif source.code != "ibtracs" and not (source.code=="synthetic" and source.classification=="synthetic"):
             raise HTTPException(422, "historical_source_required")
         rows = conn.execute(text("""SELECT o.id,o.lat,o.lon,o.revision,o.observed_at AS time
           FROM snapshot_observations m JOIN observations o ON o.id=m.observation_id

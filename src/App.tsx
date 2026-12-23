@@ -112,7 +112,7 @@ export function App() {
     : `${frameDay} (UTC)`;
   const onTileProblem = useCallback((p: boolean) => setBlank(p), []);
 
-  useEffect(() => { if (mapped) resolveNrt(LAYERS.find((l) => l.kind === "nrt")!).then(setNrt).catch(() => setNrt(null)); }, [mapped]);
+  useEffect(() => { if (mapped && !import.meta.env.VITE_PRIVATE_DEMO) resolveNrt(LAYERS.find((l) => l.kind === "nrt")!).then(setNrt).catch(() => setNrt(null)); }, [mapped]);
   useEffect(() => {
     const controller = new AbortController();
     let busy = false;
@@ -122,6 +122,7 @@ export function App() {
       const attempted = new Date().toISOString();
       let failure: "network_error" | "provider_http" | "invalid_json" | "invalid_schema" = "network_error";
       try {
+        if(import.meta.env.VITE_PRIVATE_DEMO)throw new Error("Synthetic demo");
         const response = await fetch("/api/active-cyclones", { signal: AbortSignal.any([controller.signal, AbortSignal.timeout(18_000)]) });
         if (!response.ok) { failure = "provider_http"; throw new Error("Feed request failed"); }
         failure = "invalid_json";
@@ -151,6 +152,7 @@ export function App() {
   // The demo storms are a committed static file, so this cannot fail the live dashboard.
   useEffect(() => {
     const ctl = new AbortController();
+    if(import.meta.env.VITE_PRIVATE_DEMO)return;
     fetchDemoStorms(ctl.signal).then(data => {
       if (ctl.signal.aborted) return;
       setDemoSet(data);

@@ -58,7 +58,7 @@ def tick(db,now,seconds,importer=None):
 
 
 def main():
-    if os.getenv("SCHEDULER_ENABLED")!="true":
+    if os.getenv("COGNITO_DOMAIN") or os.getenv("SCHEDULER_ENABLED")!="true":
         raise SystemExit("scheduler disabled")
     seconds = int(os.getenv("SCHEDULE_SECONDS","300"))
     if not 10<=seconds<=86400:

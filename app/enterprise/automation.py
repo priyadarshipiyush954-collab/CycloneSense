@@ -36,6 +36,8 @@ def one(c,x,table,id):
 
 
 def save_rule(c,x,body,id=None):
+    if access.cognito() and (body.channel != "inbox" or body.kind != "historical"):
+        raise HTTPException(403, "demo_inbox_only")
     args = dict(x,id=id,**body.model_dump())
     if body.enabled and (not id or not one(c,x,"alert_rules",id)["enabled"]):
         saas.capacity(c,x,"rules")

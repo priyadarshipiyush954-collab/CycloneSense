@@ -64,6 +64,7 @@ export function Portfolio({mode="assets"}:{mode?:"assets"|"reports"|"status"}) {
       {session.orgs.map(o=><option key={o.id} value={o.id}>{o.name} · {o.role}</option>)}
     </select><button onClick={()=>{
       if(session.token==="@session")void enterprise("/auth/logout",{method:"POST",headers:{Authorization:"Bearer @session"}})
+        .then(result=>{if((result as {signout?:string}|null)?.signout==="/api/v1/auth/signout")location.assign("/api/v1/auth/signout");})
         .catch(()=>report("Server logout unavailable. Close the browser session."));
       connect(undefined);until(0);
     }}>Disconnect</button></div>

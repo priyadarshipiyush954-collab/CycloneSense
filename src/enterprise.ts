@@ -1,6 +1,6 @@
 import { categories, type Site } from "./demoSites";
 
-const local = ["127.0.0.1","localhost"].includes(location.hostname);
+const local = !import.meta.env.VITE_PRIVATE_DEMO && ["127.0.0.1","localhost"].includes(location.hostname);
 const base = local ? "http://127.0.0.1:8100/api/v1" : "/api/v1";
 let csrf="";
 export async function enterprise(path: string, init: RequestInit = {}, download=false) {

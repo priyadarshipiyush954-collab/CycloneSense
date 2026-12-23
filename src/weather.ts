@@ -52,6 +52,7 @@ export function parseWeather(j: unknown, retrievedAt: string | null = null): Wea
 }
 
 export async function fetchWeather(lat: number, lon: number, signal?: AbortSignal): Promise<Weather> {
+  if(import.meta.env?.VITE_PRIVATE_DEMO)throw new Error('Weather disabled in synthetic demo');
   const url = "https://api.open-meteo.com/v1/forecast?latitude=" + lat + "&longitude=" + lon +
     "&current=temperature_2m,relative_humidity_2m,surface_pressure,wind_speed_10m,wind_direction_10m,wind_gusts_10m" +
     "&hourly=surface_pressure&past_hours=24&forecast_hours=24&timezone=UTC";

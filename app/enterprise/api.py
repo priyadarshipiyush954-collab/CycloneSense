@@ -1,7 +1,11 @@
 """Independent ASGI entry point. No ML imports or startup migrations."""
 from time import monotonic
+from urllib.parse import urlencode
+from fastapi.responses import RedirectResponse
 from . import runtime
 import os
+import hmac
+import re
 from datetime import datetime
 from typing import Annotated, Literal
 from uuid import UUID, uuid4
@@ -19,6 +23,9 @@ from sqlalchemy import create_engine, text
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 
 hosted = runtime.validate() in ("staging","production")
+origin_key = os.getenv("DEMO_ORIGIN_KEY", "")
+if hosted and not re.fullmatch("[0-9a-f]{64}", origin_key):
+    raise ValueError("private origin authentication required")
 app = FastAPI(title="CycloneSense Enterprise", version="1",
     docs_url=None if hosted else "/docs",redoc_url=None,openapi_url=None if hosted else "/openapi.json",
     description="Use a signed bearer access token or an expiring scoped machine key. Select membership with X-Organization. Managed cookie writes require X-CSRF. Pages default to 25 and cap at 100 where supported. Read-only machine scopes are assets:read, storms:read, assessments:read, predictions:read and reports:read. Alerts and writes require user access. Check /usage for UTC allowances. Rate limits depend on RATE_PER_MINUTE. Read /sources and /feed-health before use. See docs/enterprise/batch-05-production-launch/04_PRODUCT_ONBOARDING_DOCUMENTATION_AND_PILOT.md for requests. Screening is geometric. Consult /approvals for source restrictions.",
@@ -45,6 +52,15 @@ async def request_id(request: Request, call_next):
     start = monotonic()
     request.state.rid = uuid4()
     try:
+        if hosted and not (request.method == "GET" and request.url.path == prefix+"/health"):
+            supplied = request.headers.getlist("x-demo-origin")
+            if len(supplied) != 1 or not hmac.compare_digest(
+                supplied[0].encode("latin-1"), origin_key.encode("ascii")
+            ):
+                raise HTTPException(403, "origin_denied")
+        if hosted and access.cognito() and request.method != "GET" and request.url.path.startswith(
+                (prefix+"/predictions",prefix+"/invitations",prefix+"/notification-channels")):
+            raise HTTPException(403,"demo_disabled")
         if request.method in ("POST","PATCH","DELETE"):
             size = request.headers.get("content-length","0")
             if not size.isdigit() or int(size)>65536 or "transfer-encoding" in request.headers:
@@ -127,9 +143,19 @@ def session(request: Request,who=Depends(identity,scope="function"),conn=DB):
 @app.post(prefix+"/auth/logout")
 def logout(request: Request,who=Depends(identity,scope="function"),conn=DB):
     conn.execute(text("DELETE FROM sessions WHERE digest=:d"),dict(d=access.bind(conn,request.cookies.get(access.cookie,""))))
-    response = Response(status_code=204)
+    response = (JSONResponse({"signout": "/api/v1/auth/signout"})
+                if access.cognito() else Response(status_code=204))
     response.delete_cookie(access.cookie,secure=True,httponly=True)
     return response
+
+
+@app.get(prefix+"/auth/signout")
+def signout():
+    if not access.cognito() or not access.managed():
+        raise HTTPException(404, "unavailable")
+    params = urlencode(dict(client_id=os.environ["OIDC_CLIENT_ID"],
+                                   logout_uri=os.environ["PUBLIC_ORIGIN"]+"/?view=welcome"))
+    return RedirectResponse(os.environ["COGNITO_DOMAIN"]+"/logout?"+params,303)
 
 
 def member(who=Depends(identity), conn=DB):
