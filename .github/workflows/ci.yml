@@ -32,9 +32,17 @@ jobs:
           export CHROMIUM_BIN=$(command -v google-chrome)
           npm audit --audit-level=high
           npm sbom --sbom-format cyclonedx > "$RUNNER_TEMP/node.cdx.json"
+          export RELEASE_SHA="$(git rev-parse HEAD)"
           npm run quality
+          python scripts/package_release.py "$RUNNER_TEMP/candidate" https://enterprise.invalid
+          cp "$RUNNER_TEMP/node.cdx.json" "$RUNNER_TEMP/candidate/"
           test "$(find docs/enterprise/stage-02-5-foundation/2.5.5-frontend-quality -name '*.md' -size +0c | wc -l)" = 10
           test "$(find docs/enterprise/stage-02-5-foundation/2.5.4-reproducible-runtime -name '*.md' -size +0c | wc -l)" = 10
+      - uses: actions/upload-artifact@v7
+        with:
+          name: release-candidate
+          path: ${{ runner.temp }}/candidate
+          retention-days: 7
       - uses: actions/upload-artifact@v7
         with:
           name: app-dist

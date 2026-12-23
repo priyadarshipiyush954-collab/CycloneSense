@@ -1,5 +1,6 @@
 """Independent ASGI entry point. No ML imports or startup migrations."""
-import logging
+from time import monotonic
+from . import runtime
 import os
 from datetime import datetime
 from typing import Annotated, Literal
@@ -17,7 +18,13 @@ from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import create_engine, text
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 
-app = FastAPI(title="CycloneSense Enterprise", version="1")
+hosted = runtime.validate() in ("staging","production")
+app = FastAPI(title="CycloneSense Enterprise", version="1",
+    docs_url=None if hosted else "/docs",redoc_url=None,openapi_url=None if hosted else "/openapi.json",
+    description="Use a signed bearer access token or an expiring scoped machine key. Select membership with X-Organization. Managed cookie writes require X-CSRF. Pages default to 25 and cap at 100 where supported. Check /usage for UTC allowances. Screening is geometric. Consult /approvals for source restrictions.",
+    responses={code:{"description":summary,"content":{"application/json":{"example":{"code":"request_error","request_id":"UUID"}}}}
+        for code,summary in ((401,"Authentication required"),(403,"Role or scope denied"),(404,"No visible record"),
+        (422,"Invalid input"),(429,"Rate or quota exceeded. Inspect Retry-After and usage."),(503,"Capability unavailable"))})
 prefix = "/api/v1"
 origins = [x.strip() for x in os.getenv("ALLOWED_ORIGINS", "").split(",") if x.startswith(("https://","http://localhost:", "http://127.0.0.1:"))]
 app.add_middleware(CORSMiddleware, allow_origins=origins, allow_methods=["GET","POST","PATCH","DELETE"],
@@ -35,6 +42,7 @@ def error(request, status, code):
 
 @app.middleware("http")
 async def request_id(request: Request, call_next):
+    start = monotonic()
     request.state.rid = uuid4()
     try:
         if request.method in ("POST","PATCH","DELETE"):
@@ -56,7 +64,9 @@ async def request_id(request: Request, call_next):
     response.headers["X-Frame-Options"]="DENY"
     response.headers["Referrer-Policy"]="no-referrer"
     response.headers["Cache-Control"] = "no-store"
-    logging.getLogger("uvicorn.error").info("request_id=%s status=%d", request.state.rid, response.status_code)
+    if hosted:
+        response.headers["Strict-Transport-Security"]="max-age=31536000"
+    runtime.record(request,response,start)
     return response
 
 
@@ -439,3 +449,4 @@ saas.install(router,T,DB,identity)
 automation.install(router,T,DB)
 reports.install(router,T,DB)
 app.include_router(router)
+runtime.install(app,T,DB,engine)

@@ -1,9 +1,6 @@
 name: CD
 
 on:
-  push:
-    branches: [main]
-    tags: ["v*.*.*"]
   workflow_dispatch:
 
 concurrency:
@@ -12,12 +9,12 @@ concurrency:
 
 permissions:
   contents: read
-  packages: write
+  packages: read
 
 env:
   REGISTRY: ghcr.io
   IMAGE_NAME: ${{ github.repository }}
-  ACTIONS_ALLOW_USE_UNSECURE_NODE_VERSION: "true"
+
 
 jobs:
   verify:
@@ -28,10 +25,10 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v7
 
-      - name: Set up Node 22
+      - name: Set up Node 24
         uses: actions/setup-node@v4
         with:
-          node-version: "22"
+          node-version: "24.20.0"
           cache: npm
           cache-dependency-path: package-lock.json
 
@@ -52,6 +49,7 @@ jobs:
           retention-days: 30
 
   publish-api-image:
+    if: ${{ false }} # No release authorization.
     name: Build & push container image
     runs-on: ubuntu-latest
     timeout-minutes: 30
@@ -99,7 +97,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     needs: [publish-api-image]
-    if: github.ref == 'refs/heads/main'
+    if: ${{ false }} # Requires separate release review.
     environment:
       name: production
     steps:
