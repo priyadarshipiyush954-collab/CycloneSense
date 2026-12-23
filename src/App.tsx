@@ -589,7 +589,7 @@ export function App() {
             </Card></>}
           </div>
         </div>}
-        {(overview || ["research","status","forecast"].includes(route)) && <ServicePanel services={services} feed={feed} replay={!!demoSet}/>}
+        {["research","status","forecast"].includes(route) && <ServicePanel services={services} feed={feed} replay={!!demoSet}/>}
 
         {(overview || route === "research" || route === "forecast") && <section id="research" className="about">
           <Reveal><h2>The research</h2>

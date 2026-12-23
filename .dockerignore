@@ -9,6 +9,7 @@
 !shared/*.ts
 !src/**
 !public/coast.json
+!public/favicon.svg
 !public/demo-storms.json
 !requirements/locks/research-linux.txt
 !app/*.py

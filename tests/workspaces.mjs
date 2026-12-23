@@ -22,6 +22,8 @@ try {
     await page.reload();
     assert.equal(await page.locator("h1").innerText(),heading);
     await page.locator('[data-view="' + route + '"]').waitFor();
+    assert.equal(await page.title(), heading + " · CycloneSense");
+    if (route === "overview") assert.equal(await page.getByText("System capabilities").count(),0);
     if (route === "history") {
       await page.getByLabel("Historical replay start").waitFor();
       const start = await page.getByLabel("Historical replay start").inputValue();

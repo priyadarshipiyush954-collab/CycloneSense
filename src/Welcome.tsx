@@ -34,7 +34,7 @@ export function Welcome(){
     </section>
     <section id="pilot"><h2>Private pilot</h2>
       <p>For ports, coastal logistics, industrial facilities, infrastructure operators and insurance research teams. A pilot needs an authorized site list, a regional scope and a designated reviewer. Use synthetic information until permissions are in place.</p>
-      <button disabled>Request pilot</button> Submissions are unavailable. No contact details are collected here.
+      <p>Pilot requests are not open yet. No contact details are collected here.</p>
     </section>
   </main>;
 }
