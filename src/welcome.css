@@ -1,0 +1,25 @@
+.welcome {max-width: 1250px; margin:auto; padding:0 5% 4rem; font-size:1.1rem}
+.welcome nav,.welcome .actions {display:flex;flex-wrap:wrap;align-items:center;gap:1.5rem;padding:1.5rem 0}
+.welcome nav strong {margin-right:auto;font-size:1.45rem;letter-spacing:-.04em}
+.welcome section {padding:clamp(2rem,5vw,5rem) 0;border-top:1px solid #bdcdda}
+.welcome .intro {display:grid;grid-template-columns:1fr 1fr;align-items:center;gap:5%}
+.welcome h1,.welcome h2,.welcome h3 {font-weight:700;line-height:1.05;letter-spacing:-.04em}
+.welcome h1 {font-size:clamp(2.65rem,5vw,4.8rem);margin:.8rem 0 1.5rem}
+.welcome h2 {font-size:clamp(2rem,3vw,3rem);margin-bottom:1.4rem}
+.welcome h3 {font-size:1.4rem;margin:.5rem 0}
+.welcome p {max-width:66ch;color:#374f64;margin-bottom:1rem}
+.welcome .eyebrow,.welcome li::before {font-size:.86rem;color:#046975;text-transform:uppercase;letter-spacing:.1em;font-weight:700}
+.welcome figure {padding:1rem;background:var(--ink);color:white;border-radius:1rem;min-width:0}
+.welcome figure small {color:#c1d6e5}
+.welcome figcaption {margin-top:1rem}
+.welcome .site-map {height:clamp(240px,28vw,380px);background:#bfdde8}
+.welcome .actions a:first-child,.welcome button {background:var(--blue);color:white;padding:.85rem 1rem;border-radius:.5rem}
+.welcome button {background:#465965;margin:0 .8rem .8rem 0}
+.welcome ol {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr));gap:2rem;counter-reset:stage}
+.welcome li::before {counter-increment:stage;content:counter(stage,decimal-leading-zero)}
+.welcome a:hover {text-decoration:underline}
+@media(prefers-reduced-motion:no-preference){.welcome .actions a {transition:transform .2s}.welcome .actions a:hover {transform:translateY(-2px)}}
+@media(max-width:800px){.welcome .intro {display:block}.welcome nav {gap:1rem}.welcome nav strong {width:100%}}
+.guide ol {list-style:decimal;padding-left:1.6rem;line-height:1.75}
+.guide a {text-decoration:underline}
+.guide p {margin:.75rem 0}

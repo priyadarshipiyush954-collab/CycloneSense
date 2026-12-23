@@ -599,7 +599,7 @@ export function App() {
             <p>CycloneSense is a research project, not a warning system. For warnings and evacuation advice, follow the India Meteorological Department and your state disaster authority.</p>
             <p><a href="https://mausam.imd.gov.in/" target="_blank" rel="noreferrer">IMD weather and cyclone bulletins</a></p></Reveal>
         </section>}
-        <footer className="credits">Imagery: NASA GIBS / EOSDIS, JMA Himawari. Cyclone positions: GDACS. Weather: Open-Meteo.com (CC BY 4.0). Coastlines: Natural Earth.</footer>
+        <footer className="credits"><a href="?view=welcome">About CycloneSense</a> · Imagery: NASA GIBS / EOSDIS, JMA Himawari. Cyclone positions: GDACS. Weather: Open-Meteo.com (CC BY 4.0). Coastlines: Natural Earth.</footer>
       </main>
     </div>
   );

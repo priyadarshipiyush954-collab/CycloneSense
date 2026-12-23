@@ -21,7 +21,7 @@ from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 hosted = runtime.validate() in ("staging","production")
 app = FastAPI(title="CycloneSense Enterprise", version="1",
     docs_url=None if hosted else "/docs",redoc_url=None,openapi_url=None if hosted else "/openapi.json",
-    description="Use a signed bearer access token or an expiring scoped machine key. Select membership with X-Organization. Managed cookie writes require X-CSRF. Pages default to 25 and cap at 100 where supported. Check /usage for UTC allowances. Screening is geometric. Consult /approvals for source restrictions.",
+    description="Use a signed bearer access token or an expiring scoped machine key. Select membership with X-Organization. Managed cookie writes require X-CSRF. Pages default to 25 and cap at 100 where supported. Read-only machine scopes are assets:read, storms:read, assessments:read, predictions:read and reports:read. Alerts and writes require user access. Check /usage for UTC allowances. Rate limits depend on RATE_PER_MINUTE. Read /sources and /feed-health before use. See docs/enterprise/batch-05-production-launch/04_PRODUCT_ONBOARDING_DOCUMENTATION_AND_PILOT.md for requests. Screening is geometric. Consult /approvals for source restrictions.",
     responses={code:{"description":summary,"content":{"application/json":{"example":{"code":"request_error","request_id":"UUID"}}}}
         for code,summary in ((401,"Authentication required"),(403,"Role or scope denied"),(404,"No visible record"),
         (422,"Invalid input"),(429,"Rate or quota exceeded. Inspect Retry-After and usage."),(503,"Capability unavailable"))})
