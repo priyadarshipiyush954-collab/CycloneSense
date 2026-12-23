@@ -1,3 +1,4 @@
+import { createRequire } from "node:module";
 import { chromium } from "playwright-core";
 import { readFileSync } from "node:fs";
 import assert from "node:assert/strict";
@@ -5,6 +6,14 @@ import assert from "node:assert/strict";
 const browser = await chromium.launch({executablePath:process.env.CHROMIUM_BIN});
 try {
   const page = await browser.newPage();
+  await page.addInitScript({path:createRequire(import.meta.url).resolve("axe-core/axe.min.js")});
+  const scan=async label=>{
+    const failures=await page.evaluate(async()=> (await globalThis.axe.run({runOnly:{type:"tag",
+      values:["wcag2a","wcag2aa","wcag21a","wcag21aa","wcag22aa","best-practice"]}}))
+      .violations.map(v=>[v.id,v.nodes.map(n=>n.target)]));
+    console.log(label,JSON.stringify(failures));
+    assert.deepEqual(failures,[]);
+  };
   await page.route("**/*",r=>["http://127.0.0.1:3000","http://127.0.0.1:8100"].includes(new URL(r.request().url()).origin) ? r.continue() : r.abort());
   const click = name=>page.getByRole("button",{name,exact:true}).click();
   const login = async () => {
@@ -13,16 +22,28 @@ try {
     await page.getByRole("button",{name:"Add site"}).waitFor();
   };
   await page.route("**/api/active-cyclones",r=>r.abort());
-  await page.goto("http://127.0.0.1:3000/?view=assets#organization");
+  await page.emulateMedia({reducedMotion:"reduce"});
+  await page.goto("http://127.0.0.1:3000/?view=welcome");
+  await page.getByText("Synthetic site",{exact:true}).waitFor();
+  await scan("landing");
+  await page.setViewportSize({width:320,height:700});
+  assert.ok(await page.evaluate(()=>globalThis.document.documentElement.scrollWidth<=321));
+  await page.keyboard.press("Tab");
+  await page.keyboard.press("Tab");
+  assert.ok(await page.getByRole("link",{name:"Sign in"}).evaluate(el=>el.matches(":focus-visible")));
+  await page.keyboard.press("Enter");
+  await page.getByLabel("Access token").waitFor();
+  await scan("sign in");
+  await page.setViewportSize({width:1280,height:800});
   await login();
   const record = page.getByRole("button",{name:"Synthetic restart",exact:true});
   const field = page.getByLabel("Site name");
   if (process.argv[2]==="create") {
-    await page.getByText("Organization settings and usage").click();
+    await page.locator("summary").filter({hasText:/^Organization settings and usage$/}).click();
     await page.getByLabel("Organization name").fill("Synthetic pilot");
     await click("Save organization");
     await page.getByText(/organization.profile_and_plan/).first().waitFor();
-    await page.getByText("Organization settings and usage").click();
+    await page.locator("summary").filter({hasText:/^Organization settings and usage$/}).click();
     await click("Add site");
     await field.fill("Synthetic restart");
     await click("Save record");
@@ -57,9 +78,10 @@ try {
       await page.getByRole("button",{name:"Download "+format,exact:true}).first().click();
       assert.ok((await download).suggestedFilename().endsWith("."+format.toLowerCase()));
     }
-    await page.getByText("Organization settings and usage").click();
+    await page.locator("summary").filter({hasText:/^Organization settings and usage$/}).click();
     await click("Refresh settings");
     await page.getByText(/reports · [0-9]+ used/).first().waitFor();
+    await scan("organization and keys");
     await click("Create 30-day key");
     const secret=page.getByLabel("One-time secret");
     await secret.waitFor();
@@ -75,6 +97,11 @@ try {
     await page.reload();
     await login();
     await record.waitFor();
+    await page.getByText("First site review").click();
+    await page.getByLabel(/I understand that distance/).check();
+    await click("Refresh progress");
+    await page.getByText(/Review complete/).waitFor();
+    await scan("onboarding");
   } else {
     await record.click();
     await page.getByText(/Dashed replay forecast/).waitFor();

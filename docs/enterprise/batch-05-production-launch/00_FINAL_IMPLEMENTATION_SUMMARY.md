@@ -1,0 +1,19 @@
+# Batch 5 engineering evidence
+
+Base 3171e1847a342f2fa8bef0b4c237f184a3b448ed, after #65. [Draft PR #66](https://github.com/priyadarshipiyush954-collab/CycloneSense/pull/66) targets main. Check the latest PR run before promotion. Actions builds the synthetic GitHub merge ref, so the manifest records the tested tree's checkout commit separately from the source branch.
+
+|Engineering scope|Decision and evidence|
+|---|---|
+|10 · safety and resilience|[CI 51261211244](https://github.com/priyadarshipiyush954-collab/CycloneSense/actions/runs/51261211244) · [security and science](01_SECURITY_SCIENTIFIC_VALIDATION_AND_RISK.md), [performance and recovery](02_PERFORMANCE_BACKUP_AND_DISASTER_RECOVERY.md)|
+|11 · infrastructure preparation|[CI 51262501650](https://github.com/priyadarshipiyush954-collab/CycloneSense/actions/runs/51262501650) · [operations and costs](03_CLOUD_INFRASTRUCTURE_CICD_AND_OPERATIONS.md)|
+|12 · product and synthetic pilot|[CI 51264589241](https://github.com/priyadarshipiyush954-collab/CycloneSense/actions/runs/51264589241) · [guide and governance](04_PRODUCT_ONBOARDING_DOCUMENTATION_AND_PILOT.md), [handoff](05_FINAL_RELEASE_READINESS_AND_DEPLOYMENT_HANDOFF.md)|
+
+All three pass within the isolated engineering scope of the [matrix](../../../release/readiness.json). Hosted infrastructure, independent science and commercial release remain blocked. No deployment, merge, customer import, paid resources, cloud provisioning, production changes, image publication, operational notifications, transactions, training, Model A checkpoint download or load, verified model artifact edits or new scientific approvals.
+
+## Integrated verification
+
+- Web quality ran ESLint, TypeScript, 86 web tests, production build, six scenarios each for components, keyboard and axe, 15 browser scenarios, nine workspaces at two widths and five expected negative-control rejections. Container runs overlap. The product link required an underline. A repeated settings phrase needed a disclosure-specific test locator. Edge keyboard navigation and simulated CSS zoom at 200% and 400% showed no page overflow after reflow correction. Native manual zoom, screen reader and PDF review remain outstanding.
+- Linux Python ran 218 tests with five warnings. One real Model A test deliberately excluded. The separate Linux artifact symlink check overlaps. The enterprise suite ran 37 tests with two warnings, including hardening, permissions, spatial metadata, migration, object adapter, release and metrics checks. Dependency review remains open for the unused Pillow operations.
+- The managed OIDC code exchange, PKCE and session tests use an isolated fixture. The browser uses a signed test bearer, not a real hosted provider. Landing, sign-in, administration and onboarding axe checks accompany the workflow. The synthetic owner updates the profile, saves a site, screens GAJA and replay, creates a rule, evaluates, acknowledges the inbox event, generates and downloads PDF and CSV, exercises scoped access, revokes the key, confirms 401 and checks audit history. Refresh after reconnect checks stored onboarding progress. Restart verifies persistence and edit/archive. System Status and Forecast Lab check replay evidence.
+- Separate concurrent and recovery phases verify duplicate prevention, worker restart, tenant isolation, protected report access and unchanged approvals. The backup is encrypted and restored to a separate database in the same disposable cluster. This is a composed exercise across tests and services. No independently hosted recovery claim.
+- The branch deployment exclusion preserves earlier exclusions. CD changes disable publication and deploy jobs in the candidate. Confirm production branch integrations before any future merge. No live provider, cloud database, remote object storage or external identity was exercised.

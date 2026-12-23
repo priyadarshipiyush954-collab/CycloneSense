@@ -1,0 +1,46 @@
+{
+  "scope": "Isolated CI only. Require green checks on the reviewed revision. No external approval.",
+  "evidence": "docs/enterprise/batch-05-production-launch/00_FINAL_IMPLEMENTATION_SUMMARY.md",
+  "engineering": {
+    "application_build": "PASS",
+    "automated_tests": "PASS",
+    "database_migrations": "PASS",
+    "security_controls": "PASS",
+    "tenant_isolation": "PASS",
+    "backup_restoration": "PASS",
+    "release_configuration": "PASS",
+    "observability": "PASS",
+    "documentation": "PASS",
+    "synthetic_pilot": "PASS"
+  },
+  "hosted": {
+    "cloud_authorization": "BLOCKED",
+    "managed_database": "BLOCKED",
+    "production_identity": "BLOCKED",
+    "private_storage": "BLOCKED",
+    "hosted_api": "BLOCKED",
+    "vercel_integration": "BLOCKED",
+    "tls": "BLOCKED",
+    "dns": "BLOCKED",
+    "hosted_smoke": "BLOCKED"
+  },
+  "scientific": {
+    "independent_evaluation": "BLOCKED",
+    "model_custody": "BLOCKED",
+    "source_authorization": "BLOCKED",
+    "hazard_validation": "BLOCKED",
+    "vulnerability_validation": "BLOCKED",
+    "economic_validation": "BLOCKED",
+    "scientific_owner": "BLOCKED",
+    "operating_domain": "BLOCKED"
+  },
+  "commercial": {
+    "pilot_customer": "BLOCKED",
+    "legal_review": "BLOCKED",
+    "privacy_review": "BLOCKED",
+    "data_rights": "BLOCKED",
+    "notification_consent": "BLOCKED",
+    "support_ownership": "BLOCKED",
+    "operational_approval": "BLOCKED"
+  }
+}

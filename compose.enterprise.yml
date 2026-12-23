@@ -1,4 +1,7 @@
 services:
+  web:
+    environment:
+      LOCAL_STACK: "1"
   api:
     profiles: [research]
   postgres:
@@ -17,6 +20,10 @@ services:
     build: &build
       context: .
       dockerfile: Dockerfile.enterprise
+      args:
+        RELEASE_SHA: ${RELEASE_SHA:-}
+        BUILD_TIME: ${BUILD_TIME:-}
+        APP_VERSION: ${APP_VERSION:-}
     environment:
       DATABASE_URL: postgresql+psycopg://cyclone_api:${API_PASSWORD:?required}@postgres/cyclone
       RESEARCH_URL: http://api:8000

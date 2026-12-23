@@ -1,5 +1,6 @@
 """Independent ASGI entry point. No ML imports or startup migrations."""
-import logging
+from time import monotonic
+from . import runtime
 import os
 from datetime import datetime
 from typing import Annotated, Literal
@@ -17,7 +18,13 @@ from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import create_engine, text
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 
-app = FastAPI(title="CycloneSense Enterprise", version="1")
+hosted = runtime.validate() in ("staging","production")
+app = FastAPI(title="CycloneSense Enterprise", version="1",
+    docs_url=None if hosted else "/docs",redoc_url=None,openapi_url=None if hosted else "/openapi.json",
+    description="Use a signed bearer access token or an expiring scoped machine key. Select membership with X-Organization. Managed cookie writes require X-CSRF. Pages default to 25 and cap at 100 where supported. Read-only machine scopes are assets:read, storms:read, assessments:read, predictions:read and reports:read. Alerts and writes require user access. Check /usage for UTC allowances. Rate limits depend on RATE_PER_MINUTE. Read /sources and /feed-health before use. See docs/enterprise/batch-05-production-launch/04_PRODUCT_ONBOARDING_DOCUMENTATION_AND_PILOT.md for requests. Screening is geometric. Consult /approvals for source restrictions.",
+    responses={code:{"description":summary,"content":{"application/json":{"example":{"code":"request_error","request_id":"UUID"}}}}
+        for code,summary in ((401,"Authentication required"),(403,"Role or scope denied"),(404,"No visible record"),
+        (422,"Invalid input"),(429,"Rate or quota exceeded. Inspect Retry-After and usage."),(503,"Capability unavailable"))})
 prefix = "/api/v1"
 origins = [x.strip() for x in os.getenv("ALLOWED_ORIGINS", "").split(",") if x.startswith(("https://","http://localhost:", "http://127.0.0.1:"))]
 app.add_middleware(CORSMiddleware, allow_origins=origins, allow_methods=["GET","POST","PATCH","DELETE"],
@@ -27,7 +34,7 @@ engine = create_engine(url, pool_size=4, max_overflow=2, pool_pre_ping=True, hid
                        connect_args={"connect_timeout": 4, "options":"-c timezone=UTC -c statement_timeout=5000"}) if url else None
 
 
-limiter = create_engine(url,hide_parameters=True,pool_size=3) if url else None
+limiter = create_engine(url,hide_parameters=True,pool_size=3,max_overflow=2,pool_pre_ping=True,connect_args={"connect_timeout":4}) if url else None
 
 def error(request, status, code):
     return JSONResponse(headers={"Retry-After":"60"} if status==429 else {},content={"code":code, "request_id":str(request.state.rid)}, status_code=status)
@@ -35,8 +42,13 @@ def error(request, status, code):
 
 @app.middleware("http")
 async def request_id(request: Request, call_next):
+    start = monotonic()
     request.state.rid = uuid4()
     try:
+        if request.method in ("POST","PATCH","DELETE"):
+            size = request.headers.get("content-length","0")
+            if not size.isdigit() or int(size)>65536 or "transfer-encoding" in request.headers:
+                raise HTTPException(413,"request_too_large")
         if request.url.path not in (prefix+"/health",prefix+"/ready"):
             from starlette.concurrency import run_in_threadpool
             await run_in_threadpool(access.rate,limiter,"peer:"+request.client.host,4 if "/auth/" in request.url.path else 1)
@@ -48,8 +60,13 @@ async def request_id(request: Request, call_next):
     except Exception:
         response = error(request, 500, "internal_error")
     response.headers["X-Request-ID"] = str(request.state.rid)
+    response.headers["X-Content-Type-Options"]="nosniff"
+    response.headers["X-Frame-Options"]="DENY"
+    response.headers["Referrer-Policy"]="no-referrer"
     response.headers["Cache-Control"] = "no-store"
-    logging.getLogger("uvicorn.error").info("request_id=%s status=%d", request.state.rid, response.status_code)
+    if hosted:
+        response.headers["Strict-Transport-Security"]="max-age=31536000"
+    runtime.record(request,response,start)
     return response
 
 
@@ -412,7 +429,9 @@ def layers(ctx=T) -> dict:
 @app.get(prefix+"/approvals")
 def approvals() -> list[dict]:
     return [dict(capability=name,engineering=state,scientific="unvalidated",
-                 authorization="unresolved",eligible=False,owner=None,limitation=note)
+                 authorization="unresolved",eligible=False,owner=None,approval_date=None,limitation=note,
+                 evidence_required="Independent validation and documented source rights for "+name,
+                 review="Reassess on source, model, domain or permission change")
             for name,state,note in (
               ("provider monitoring","conditional","Event centroids lack timed fixes"),
               ("historical replay","available","Small retrospective archive"),
@@ -430,3 +449,4 @@ saas.install(router,T,DB,identity)
 automation.install(router,T,DB)
 reports.install(router,T,DB)
 app.include_router(router)
+runtime.install(app,T,DB,engine)

@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { Automation } from "./Automation";
+import { Guide } from "./Guide";
 import { Administration } from "./Administration";
 import { enterprise, resume, identify, portfolio, type Saved } from "./enterprise";
 import { categories, type Site } from "./demoSites";
@@ -66,6 +67,7 @@ export function Portfolio({mode="assets"}:{mode?:"assets"|"reports"|"status"}) {
         .catch(()=>report("Server logout unavailable. Close the browser session."));
       connect(undefined);until(0);
     }}>Disconnect</button></div>
+    <Guide key={"guide"+org} account={{org,token:session.token,role:session.orgs.find(o=>o.id===org)!.role,name:session.orgs.find(o=>o.id===org)!.name}}/>
     <Administration key={"admin"+org} account={{org,token:session.token,role:session.orgs.find(o=>o.id===org)!.role,name:session.orgs.find(o=>o.id===org)!.name}}/>
     {mode==="assets"?<Records key={org} token={session.token} org={org} writable={session.orgs.find(o=>o.id===org)?.role!=="viewer"}/>:
       <Automation key={org} compact={mode==="status"} account={{org,token:session.token,role:session.orgs.find(o=>o.id===org)!.role,name:session.orgs.find(o=>o.id===org)!.name}}/>}

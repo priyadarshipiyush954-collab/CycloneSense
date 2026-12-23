@@ -1,5 +1,6 @@
 import React from "react";
 import { createRoot } from "react-dom/client";
+import { Welcome } from "./Welcome";
 import { App } from "./App";
 import "@fontsource-variable/bricolage-grotesque/wdth.css";
 import "./styles.css";
@@ -9,7 +10,7 @@ if (container) {
   const root = createRoot(container);
   root.render(
     <React.StrictMode>
-      <App />
+      {new URLSearchParams(location.search).get("view")==="welcome" ? <Welcome /> : <App />}
     </React.StrictMode>
   );
 }

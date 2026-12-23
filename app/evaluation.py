@@ -85,10 +85,12 @@ def evaluate(revision):
                     averaging="1 minute",preprocessing="sequence_dataset-v1",split=parts,
                     temporal_example_only=split(storms,"2020-01-01"),authorization="pending",eligible=False)
     results = {name:{h:[] for h in range(6,49,6)} for name in ("persistence","velocity","numpy","wind_mean","wind_last")}
+    by_storm = {}
     for storm in storms:
         if storm["id"] not in parts["held"]:
             continue
         fixes = storm["fixes"]
+        start = len(results["numpy"][6])
         for i in range(3,len(fixes)-8):
             inputs = [dict(lat=f["lat"],lon=f["lon"],wind_kt=f["wind_kt"],pressure_hpa=f["pressure_hpa"],
                            timestamp=f["time"]+"Z",inputSource="ibtracs") for f in fixes[i-3:i+1]]
@@ -107,7 +109,13 @@ def evaluate(revision):
                     results[name][h].append(distance(pos,xy))
                 results["wind_mean"][h].append(mean-actual["wind_kt"])
                 results["wind_last"][h].append(b["wind_kt"]-actual["wind_kt"])
-    return dict(revision=revision,manifest=manifest,artifact=PINS[0].sha256,model="numpy",
+        by_storm[storm["id"]] = dict(
+            windows=[f["time"] for f in fixes[3:-8]],
+            methods={k:dict(overall=metrics(sum([x[start:] for x in v.values()],[])),
+                            leads={h:metrics(x[start:]) for h,x in v.items()}) for k,v in results.items()})
+    spread = {k:stats.pstdev(item["methods"][k]["overall"]["mae"] for item in by_storm.values()) for k in results}
+    return dict(by_storm=by_storm,storm_mae_population_sd=spread,coverage="All complete windows only",
+                independent="blocked: no authorized later holdout with certified training membership",revision=revision,manifest=manifest,artifact=PINS[0].sha256,model="numpy",
                 python=platform.python_version(),numpy=numpy.__version__,seed=None,
                 definitions="Spherical great-circle km, radius 6371.0088. Wind residual forecast minus actual kt. Full 48 h windows only.",
                 limitation="Two labeled held-out storms. Overlapping retrospective windows. Insufficient scientific evidence.",

@@ -50,16 +50,23 @@ def config():
     return (os.getenv("OIDC_ISSUER"),os.getenv("OIDC_AUDIENCE"),os.getenv("OIDC_PUBLIC_KEY","").replace("\\n","\n"))
 
 
+def trusted(url):
+    p = urlsplit(url)
+    return (p.scheme=="https" and p.hostname and "." in p.hostname and p.netloc==p.hostname
+            and not p.query and not p.fragment and not any(ch in url for ch in ("\\"," ","@","#","?"))
+            and not p.hostname.replace(".","").isdigit())
+
+
 def managed():
     issuer,aud,_ = config()
     client = os.getenv("OIDC_CLIENT_ID")
     redirect = os.getenv("OIDC_REDIRECT_URI","")
-    return bool(issuer and issuer.startswith("https://") and aud and client and aud!=client
-                and redirect.startswith("https://") and redirect.endswith("/api/v1/auth/callback"))
+    return bool(issuer and trusted(issuer) and aud and client and aud!=client
+                and trusted(redirect) and urlsplit(redirect).path=="/api/v1/auth/callback")
 
 
 def fetch(url, **kwargs):
-    if not url.startswith("https://") or urlsplit(url).username:
+    if not trusted(url) or urlsplit(url).netloc!=urlsplit(config()[0]).netloc:
         raise ValueError()
     with httpx.stream("POST" if kwargs else "GET",url,timeout=4,trust_env=False,**kwargs) as r:
         r.raise_for_status()
@@ -78,7 +85,7 @@ def provider(refresh=False):
         if cache.get("issuer")==issuer and now-cache["at"] < (2 if refresh else 300):
             return cache
         doc = fetch(issuer.rstrip("/")+"/.well-known/openid-configuration")
-        if doc["issuer"]!=issuer or not all(doc[k].startswith("https://") for k in
+        if doc["issuer"]!=issuer or not all(trusted(doc[k]) and urlsplit(doc[k]).netloc==urlsplit(issuer).netloc for k in
                 ("authorization_endpoint","token_endpoint","jwks_uri")):
             raise ValueError()
         keys = fetch(doc["jwks_uri"])["keys"]
@@ -176,6 +183,8 @@ def callback(request,conn,state,code):
             raise ValueError()
     except Exception:
         raise HTTPException(401,"login_failed") from None
+    if cookie in request.cookies:
+        conn.execute(text("DELETE FROM sessions WHERE digest=:d"),dict(d=bind(conn,request.cookies[cookie])))
     session = secrets.token_urlsafe(48)
     conn.execute(text("INSERT INTO sessions VALUES(:d,:iss,:sub,:csrf,now()+make_interval(secs=>:ttl))"),
                  dict(d=bind(conn,session),iss=claims["iss"],sub=claims["sub"],csrf=secrets.token_urlsafe(),ttl=ttl))
