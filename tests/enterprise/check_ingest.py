@@ -85,7 +85,7 @@ def test_history():
 
 
 def test_publication(tmp_path,monkeypatch):
-    store = Local(tmp_path)
+    store = Local(os.environ["SNAPSHOT_DIR"])
     def submit(raw):
         return run(DB,CODE,store,retrieve=lambda *_:raw)
     def failed(*args):

@@ -57,6 +57,7 @@ node tests/enterprise/browser.mjs create
 docker compose restart enterprise
 docker compose up -d --wait enterprise
 node tests/enterprise/browser.mjs restart
+python -m scripts.rehearse
 docker compose stop postgres
 test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8100/api/v1/ready)" = 503
 curl -fsS http://127.0.0.1:8100/api/v1/health
