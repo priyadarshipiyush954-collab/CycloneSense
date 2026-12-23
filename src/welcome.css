@@ -1,8 +1,8 @@
-.welcome {max-width: 1250px; margin:auto; padding:0 5% 4rem; font-size:1.1rem}
+.welcome {max-width: 1250px; margin:auto; padding:0 5% 4rem; font-size:1.1rem;overflow-wrap:anywhere}
 .welcome nav,.welcome .actions {display:flex;flex-wrap:wrap;align-items:center;gap:1.5rem;padding:1.5rem 0}
 .welcome nav strong {margin-right:auto;font-size:1.45rem;letter-spacing:-.04em}
 .welcome section {padding:clamp(2rem,5vw,5rem) 0;border-top:1px solid #bdcdda}
-.welcome .intro {display:grid;grid-template-columns:1fr 1fr;align-items:center;gap:5%}
+.welcome .intro {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,370px),1fr));align-items:center;gap:2rem}
 .welcome h1,.welcome h2,.welcome h3 {font-weight:700;line-height:1.05;letter-spacing:-.04em}
 .welcome h1 {font-size:clamp(2.65rem,5vw,4.8rem);margin:.8rem 0 1.5rem}
 .welcome h2 {font-size:clamp(2rem,3vw,3rem);margin-bottom:1.4rem}

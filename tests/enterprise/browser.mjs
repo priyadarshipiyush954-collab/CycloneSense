@@ -39,11 +39,11 @@ try {
   const record = page.getByRole("button",{name:"Synthetic restart",exact:true});
   const field = page.getByLabel("Site name");
   if (process.argv[2]==="create") {
-    await page.getByText("Organization settings and usage").click();
+    await page.locator("summary").filter({hasText:/^Organization settings and usage$/}).click();
     await page.getByLabel("Organization name").fill("Synthetic pilot");
     await click("Save organization");
     await page.getByText(/organization.profile_and_plan/).first().waitFor();
-    await page.getByText("Organization settings and usage").click();
+    await page.locator("summary").filter({hasText:/^Organization settings and usage$/}).click();
     await click("Add site");
     await field.fill("Synthetic restart");
     await click("Save record");
@@ -78,7 +78,7 @@ try {
       await page.getByRole("button",{name:"Download "+format,exact:true}).first().click();
       assert.ok((await download).suggestedFilename().endsWith("."+format.toLowerCase()));
     }
-    await page.getByText("Organization settings and usage").click();
+    await page.locator("summary").filter({hasText:/^Organization settings and usage$/}).click();
     await click("Refresh settings");
     await page.getByText(/reports · [0-9]+ used/).first().waitFor();
     await scan("organization and keys");
