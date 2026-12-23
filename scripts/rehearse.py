@@ -67,8 +67,11 @@ def load():
                         resources = observer.submit(sample)
                     with OWNER.connect() as db:
                         used = db.scalar(text("SELECT count(*) FROM pg_stat_activity WHERE datname=current_database()"))
-                    ms = sorted(task.result() for task in work)
+                    samples = [task.result() for task in work]
+                    ms = sorted(samples)
                 duration = time.monotonic()-start
+                print("MEDIANS ms clients",n,{name:round(statistics.median(samples[i::len(methods)]),2)
+                      for i,name in enumerate(("health","assets","key","assessment","inference","evaluate","pdf","csv","denial"))})
                 print("LOAD clients=%d requests=36 validated=36 unexpected=0 seconds=%.3f median_ms=%.2f p95_ms=%.2f rps=%.2f connections=%d" %
                       (n,duration,statistics.median(ms),ms[math.ceil(.95*len(ms))-1],36/duration,used))
             resources.result()

@@ -21,5 +21,5 @@
 @media(prefers-reduced-motion:no-preference){.welcome .actions a {transition:transform .2s}.welcome .actions a:hover {transform:translateY(-2px)}}
 @media(max-width:800px){.welcome .intro {display:block}.welcome nav {gap:1rem}.welcome nav strong {width:100%}}
 .guide ol {list-style:decimal;padding-left:1.6rem;line-height:1.75}
-.guide a {text-decoration:underline}
+.credits a,.guide a {text-decoration:underline}
 .guide p {margin:.75rem 0}
