@@ -7,8 +7,8 @@ BEGIN
     RETURNING id INTO src;
   INSERT INTO source_snapshots(source_id,checksum,content_type,received_at)
     VALUES(src,encode(sha256(convert_to('[[179,0],[-179,0]]','UTF8')),'hex'),'application/json',now()) RETURNING id INTO snap;
-  INSERT INTO feed_health(source_id,last_attempt,last_success,snapshot_id,complete)
-    VALUES(src,now(),now(),snap,true);
+  INSERT INTO feed_health(source_id,last_attempt,last_success,snapshot_id,complete,policy)
+    VALUES(src,now(),now(),snap,true,'fixture');
   INSERT INTO storms(source_id,external_id,name,basin) VALUES(src,'TEST','Synthetic dateline','TEST') RETURNING id INTO storm;
   FOR i IN 0..1 LOOP
     INSERT INTO observations(storm_id,snapshot_id,record_key,fingerprint,source_ref,observed_at,accepted_at,lat,lon,qc)
