@@ -1,5 +1,6 @@
 """No hosted discovery or DB sockets. Fixture keys have process lifetime only."""
 import base64
+import certifi
 from hashlib import sha256
 import time
 from types import SimpleNamespace
@@ -79,7 +80,7 @@ def test_redirect_and_tls(pool,monkeypatch):
     assert not access.managed()
     monkeypatch.setenv("OIDC_REDIRECT_URI",FRONT+"/api/v1/auth/callback")
     for k,v in dict(APP_PROFILE="staging",RELEASE_SHA="a"*40,BUILD_TIME="2026-12-23T00:00:00Z",
-                    PGSSLROOTCERT=__file__,SCHEDULER_ENABLED="false").items():
+                    DEMO_ORIGIN_KEY="0"*64,PGSSLROOTCERT=certifi.where(),SCHEDULER_ENABLED="false").items():
         monkeypatch.setenv(k,v)
     url="postgresql+psycopg://cyclone_api:fixture@db.invalid/demo?sslmode="
     for mode in ("require","disable","verify-ca","verify-full&hostaddr=127.0.0.1"):
@@ -88,6 +89,18 @@ def test_redirect_and_tls(pool,monkeypatch):
             runtime.validate()
     monkeypatch.setenv("DATABASE_URL",url+"verify-full")
     assert runtime.validate()=="staging"
+    for key,value in [("PGSSLROOTCERT",__file__),("PGSSLROOTCERT",""),("DEMO_ORIGIN_KEY","bad"),
+                      ("COGNITO_DOMAIN",""),("APP_PROFILE","development"),("RESEARCH_URL",FRONT),
+                      ("PUBLIC_ORIGIN",FRONT+"/path"),("DATABASE_URL",url.replace("+psycopg","")+"verify-full")]:
+        with monkeypatch.context() as m:
+            m.setenv(key,value)
+            with pytest.raises(ValueError):
+                runtime.validate()
+    for key in ("COGNITO_DOMAIN","DEMO_ORIGIN_KEY","PGSSLROOTCERT"):
+        with monkeypatch.context() as m:
+            m.delenv(key)
+            with pytest.raises(ValueError):
+                runtime.validate()
     monkeypatch.setenv("COGNITO_DOMAIN",DOMAIN+".evil.invalid")
     assert not access.managed()
 

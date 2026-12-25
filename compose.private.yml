@@ -1,0 +1,37 @@
+# Standalone private Cognito candidate. Requires prebuilt, independently approved image.
+services:
+  enterprise:
+    image: ${CANDIDATE_IMAGE:?supply a digest-pinned enterprise image}
+    pull_policy: never
+    user: "10001:10001"
+    read_only: true
+    tmpfs: [/tmp]
+    environment:
+      APP_PROFILE: production
+      PRIVATE_DEMO: "true"
+      DEMO_ORIGIN_KEY: ${DEMO_ORIGIN_KEY:?private origin key required}
+      PUBLIC_ORIGIN: ${PUBLIC_ORIGIN:?required}
+      DATABASE_URL: ${DATABASE_URL:?verify-full runtime URL required}
+      COGNITO_DOMAIN: ${COGNITO_DOMAIN:?Mumbai login origin required}
+      PGSSLROOTCERT: /run/rds-ca.pem
+      OIDC_ISSUER: ${OIDC_ISSUER:?required}
+      OIDC_CLIENT_SECRET: ${OIDC_CLIENT_SECRET:?required}
+      OIDC_AUDIENCE: ${OIDC_AUDIENCE:?required}
+      OIDC_CLIENT_ID: ${OIDC_CLIENT_ID:?required}
+      OIDC_REDIRECT_URI: ${OIDC_REDIRECT_URI:?required}
+      RESEARCH_URL: ""
+      RATE_PER_MINUTE: ${RATE_PER_MINUTE:-600}
+    volumes:
+      - "${RDS_CA_FILE:?mount reviewed Mumbai CA bundle}:/run/rds-ca.pem:ro"
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    mem_limit: 384m
+    memswap_limit: 384m
+    cpus: 0.75
+    stop_grace_period: 30s
+    expose: ["8100"]
+    healthcheck:
+      test: ["CMD","python","-c","import http.client,os,sys; c=http.client.HTTPConnection('127.0.0.1',8100,timeout=3); c.request('GET','/api/v1/ready',headers={'X-Demo-Origin':os.environ['DEMO_ORIGIN_KEY']}); sys.exit(c.getresponse().status != 200)"]
+      interval: 15s
+      timeout: 5s
+      retries: 3

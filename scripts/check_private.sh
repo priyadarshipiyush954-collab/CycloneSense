@@ -52,6 +52,44 @@ python -m alembic current | grep 006
 docker exec -i "$COMPAT_PG" psql -X -v ON_ERROR_STOP=1 -U migrator -d cyclone < scripts/private_roles.sql
 pg -d cyclone -c "ALTER ROLE cyclone_api PASSWORD '$runtime'; ALTER ROLE migrator NOCREATEROLE NOLOGIN"
 pg -d cyclone < tests/compat/seed.sql
+# Start the actual private release service on loopback with disposable credentials.
+# No public ports, cloud endpoints or hosted identity requests.
+(
+  export CANDIDATE_IMAGE=compat-api:local RDS_CA_FILE="$PGSSLROOTCERT"
+  export DEMO_ORIGIN_KEY="$(openssl rand -hex 32)" PUBLIC_ORIGIN=https://demo.invalid
+  export OIDC_ISSUER=https://cognito-idp.ap-south-1.amazonaws.com/ap-south-1_Test
+  export COGNITO_DOMAIN=https://fixture.auth.ap-south-1.amazoncognito.com
+  export OIDC_CLIENT_ID=browser OIDC_CLIENT_SECRET="$(openssl rand -hex 24)"
+  export OIDC_AUDIENCE=https://demo.invalid/api OIDC_REDIRECT_URI=https://demo.invalid/api/v1/auth/callback
+  cat > "$tmp/loopback.yml" <<'YAML'
+services:
+  enterprise:
+    network_mode: host
+    command: ["uvicorn","app.enterprise.api:app","--host","127.0.0.1","--port","8100","--no-access-log","--no-proxy-headers"]
+    healthcheck:
+      interval: 3s
+      start_period: 10s
+YAML
+  release() { docker compose -p "$api-startup" -f compose.private.yml -f "$tmp/loopback.yml" "$@"; }
+  trap 'release down -v' EXIT
+  release up --no-build --pull never --wait --wait-timeout 45
+  release exec -T enterprise python - <<'PY'
+import http.client, json, os
+def probe(path, status, headers=None):
+    c = http.client.HTTPConnection("127.0.0.1", 8100, timeout=5)
+    c.request("GET", "/api/v1/" + path, headers=headers or {})
+    response = c.getresponse()
+    assert response.status == status, (path, response.status)
+    return json.load(response)
+assert probe("health", 200)["alive"]
+probe("ready", 403)
+probe("release", 403, {"X-Demo-Origin": "wrong"})
+auth = {"X-Demo-Origin": os.environ["DEMO_ORIGIN_KEY"]}
+assert probe("ready", 200, auth)["database"]
+assert probe("release", 200, auth)["profile"] == "production"
+print("Private Compose authenticated database readiness passed")
+PY
+)
 docker run -d --name "$api" --network host --memory 384m --memory-swap 384m --cpus 0.75 \
   -v "$PGSSLROOTCERT:/ca.pem:ro" -e PGSSLROOTCERT=/ca.pem -e DATABASE_URL -e OIDC_PUBLIC_KEY \
   -e OIDC_ISSUER -e OIDC_AUDIENCE compat-api:local uvicorn app.enterprise.api:app --host 127.0.0.1 \

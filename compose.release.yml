@@ -8,29 +8,23 @@ services:
     tmpfs: [/tmp]
     environment:
       APP_PROFILE: production
-      DEMO_ORIGIN_KEY: ${DEMO_ORIGIN_KEY:?private origin key required}
       PUBLIC_ORIGIN: ${PUBLIC_ORIGIN:?required}
       DATABASE_URL: ${DATABASE_URL:?verify-full runtime URL required}
-      COGNITO_DOMAIN: ${COGNITO_DOMAIN:?Mumbai login origin required}
-      PGSSLROOTCERT: /run/rds-ca.pem
       OIDC_ISSUER: ${OIDC_ISSUER:?required}
       OIDC_CLIENT_SECRET: ${OIDC_CLIENT_SECRET:?required}
       OIDC_AUDIENCE: ${OIDC_AUDIENCE:?required}
       OIDC_CLIENT_ID: ${OIDC_CLIENT_ID:?required}
       OIDC_REDIRECT_URI: ${OIDC_REDIRECT_URI:?required}
-      RESEARCH_URL: ""
+      RESEARCH_URL: ${RESEARCH_URL:-}
       RATE_PER_MINUTE: ${RATE_PER_MINUTE:-600}
-    volumes:
-      - "${RDS_CA_FILE:?mount reviewed Mumbai CA bundle}:/run/rds-ca.pem:ro"
     cap_drop: [ALL]
     security_opt: [no-new-privileges:true]
-    mem_limit: 384m
-    memswap_limit: 384m
-    cpus: 0.75
+    mem_limit: 512m
+    cpus: 1
     stop_grace_period: 30s
     expose: ["8100"]
     healthcheck:
-      test: ["CMD","python","-c","import urllib.request;urllib.request.urlopen('http://localhost:8100/api/v1/health',timeout=3)"]
+      test: ["CMD","python","-c","import urllib.request;urllib.request.urlopen('http://localhost:8100/api/v1/ready',timeout=3)"]
       interval: 15s
       timeout: 5s
       retries: 3
