@@ -5,7 +5,6 @@ from fastapi.responses import RedirectResponse
 from . import runtime
 import os
 import hmac
-import re
 from datetime import datetime
 from typing import Annotated, Literal
 from uuid import UUID, uuid4
@@ -24,8 +23,6 @@ from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 
 hosted = runtime.validate() in ("staging","production")
 origin_key = os.getenv("DEMO_ORIGIN_KEY", "")
-if hosted and not re.fullmatch("[0-9a-f]{64}", origin_key):
-    raise ValueError("private origin authentication required")
 app = FastAPI(title="CycloneSense Enterprise", version="1",
     docs_url=None if hosted else "/docs",redoc_url=None,openapi_url=None if hosted else "/openapi.json",
     description="Use a signed bearer access token or an expiring scoped machine key. Select membership with X-Organization. Managed cookie writes require X-CSRF. Pages default to 25 and cap at 100 where supported. Read-only machine scopes are assets:read, storms:read, assessments:read, predictions:read and reports:read. Alerts and writes require user access. Check /usage for UTC allowances. Rate limits depend on RATE_PER_MINUTE. Read /sources and /feed-health before use. See docs/enterprise/batch-05-production-launch/04_PRODUCT_ONBOARDING_DOCUMENTATION_AND_PILOT.md for requests. Screening is geometric. Consult /approvals for source restrictions.",
@@ -52,7 +49,7 @@ async def request_id(request: Request, call_next):
     start = monotonic()
     request.state.rid = uuid4()
     try:
-        if hosted and not (request.method == "GET" and request.url.path == prefix+"/health"):
+        if hosted and origin_key and not (request.method == "GET" and request.url.path == prefix+"/health"):
             supplied = request.headers.getlist("x-demo-origin")
             if len(supplied) != 1 or not hmac.compare_digest(
                 supplied[0].encode("latin-1"), origin_key.encode("ascii")

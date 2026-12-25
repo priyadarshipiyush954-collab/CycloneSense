@@ -1,6 +1,7 @@
 {
   "git": {
     "deploymentEnabled": {
+      "fix/private-demo-hosted-startup": false,
       "feat/private-demo-aws-compatibility": false,
       "feat/batch-05-production-launch-readiness": false,
       "feat/batch-04-enterprise-saas-automation": false,

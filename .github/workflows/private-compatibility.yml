@@ -6,7 +6,7 @@ permissions:
   contents: read
 jobs:
   compatibility:
-    if: github.head_ref == 'feat/private-demo-aws-compatibility' && github.event.pull_request.head.repo.full_name == github.repository
+    if: (github.head_ref == 'feat/private-demo-aws-compatibility' || github.head_ref == 'fix/private-demo-hosted-startup') && github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-24.04
     timeout-minutes: 35
     steps:
