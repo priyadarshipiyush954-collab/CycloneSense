@@ -138,6 +138,7 @@ export function LiveMap({ layer, variant, under, time, opacity, showCoast, showL
   useEffect(() => {
     const m = map.current;
     if (!m) return;
+    if(import.meta.env.VITE_PRIVATE_DEMO)return;
     // Keep the old image on screen until the new one has loaded, then drop it: no blank map while tiles arrive.
     const old = sat.current;
     if (old) stale.current.push(old);
@@ -153,6 +154,7 @@ export function LiveMap({ layer, variant, under, time, opacity, showCoast, showL
   // Dimmed previous-day true colour underneath, so gaps in the top layer show land and sea instead of nothing.
   useEffect(() => {
     if (!map.current) return;
+    if(import.meta.env.VITE_PRIVATE_DEMO)return;
     base.current?.remove();
     base.current = tiles({ ...LAYERS[0].variants[0], maxNative: 5 }, under, { zIndex: 1, opacity: 0.6 }).addTo(map.current);
   }, [under]);

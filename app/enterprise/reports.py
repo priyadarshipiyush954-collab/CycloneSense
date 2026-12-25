@@ -50,7 +50,7 @@ def rows(c,x,b):
         yield "Limits",e["limits"]
     elif b.storm:
         storm = catalog.storm(c,b.storm)
-        if storm.code!="ibtracs":
+        if storm.code!="ibtracs" and not (storm.code=="synthetic" and storm.classification=="synthetic"):
             raise HTTPException(422,"historical_required")
         yield "Storm",storm.name,storm.external_id,storm.basin,storm.code,storm.classification,b.storm
         data = c.execute(text("""SELECT o.observed_at,o.lat,o.lon,o.wind_original,o.wind_unit,o.averaging,

@@ -123,6 +123,8 @@ def run(engine, code, store: Storage, path=None, *, retrieve=fetch):
 
 
 def main():
+    if os.getenv("COGNITO_DOMAIN"):
+        raise SystemExit("private demo ingestion disabled")
     parser = argparse.ArgumentParser()
     parser.add_argument("action",choices=["run","status"])
     parser.add_argument("--source",choices=["gdacs","gdacs-demo","ibtracs"])

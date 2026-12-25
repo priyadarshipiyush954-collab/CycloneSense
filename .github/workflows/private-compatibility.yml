@@ -1,0 +1,34 @@
+name: Private demo compatibility
+on:
+  pull_request:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  compatibility:
+    if: github.head_ref == 'feat/private-demo-aws-compatibility' && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24.20.0'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12.14'
+      - name: Offline gateway and private frontend
+        run: |
+          npm ci --ignore-scripts --no-audit --no-fund
+          node --test tests/private_gateway.test.mjs
+          export CHROMIUM_BIN="$(command -v google-chrome)"
+          node tests/private_frontend.mjs
+      - name: Cognito fixtures and restricted PostgreSQL 16 / PostGIS 3.4.6
+        run: |
+          python -m venv "$RUNNER_TEMP/compat"
+          source "$RUNNER_TEMP/compat/bin/activate"
+          python -m pip install --only-binary=:all: --require-hashes -r requirements/locks/enterprise-test-linux.txt
+          python -m pytest -q tests/compat/test_identity.py
+          COMPAT_RUNNER="${{ runner.environment }}" bash scripts/check_private.sh

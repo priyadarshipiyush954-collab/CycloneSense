@@ -23,6 +23,10 @@ def validate():
     if mode in ("staging","production"):
         db = make_url(os.environ["DATABASE_URL"])
         origin = os.environ["PUBLIC_ORIGIN"]
+        if access.cognito() and (not Path(os.getenv("PGSSLROOTCERT", "")).is_file()
+                or set(db.query) != {"sslmode"} or os.getenv("RESEARCH_URL")
+                or os.getenv("FIXTURE_INGESTION", "false") != "false"):
+            raise ValueError("private demo requires a CA and isolated services")
         if not (db.username=="cyclone_api" and db.host and db.database and db.password and
                 db.query.get("sslmode")=="verify-full" and access.managed()
                 and os.getenv("OIDC_REDIRECT_URI")==origin+"/api/v1/auth/callback"

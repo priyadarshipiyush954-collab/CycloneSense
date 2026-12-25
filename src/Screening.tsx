@@ -42,9 +42,9 @@ export function Screening({site,token,writable}:{site:Saved;token:string;writabl
       path=>enterprise(path,{headers}))).then(([events,results,records])=>{
         if(!mounted)return;
         if(!Array.isArray(events)||!Array.isArray(results)||!Array.isArray(records))throw Error();
-        const available=events.filter(s=>s.code==="ibtracs"||s.classification==="provider_reported");
+        const available=events.filter(s=>import.meta.env.VITE_PRIVATE_DEMO?s.code==="synthetic":s.code==="ibtracs"||s.classification==="provider_reported");
         list(available);
-        select(available.find(s=>s.code==="ibtracs")?.id??"");
+        select(import.meta.env.VITE_PRIVATE_DEMO?(available[0]?.id??""):available.find(s=>s.code==="ibtracs")?.id??"");
         save(results.filter(r=>r.org_id===site.org_id));
         update(records.map(row=>checked(row,site)));
       }).catch(()=>{if(mounted)report("Screening records unavailable. Refresh records to retry.");});
@@ -77,15 +77,15 @@ export function Screening({site,token,writable}:{site:Saved;token:string;writabl
     <h3>Geometric screening</h3>
     {writable && <form className="tools" onSubmit={e=>{e.preventDefault();void run();}}>
       <label>Storm<select aria-label="Storm" value={storm} onChange={e=>{
-        select(e.target.value);choose(storms.find(s=>s.id===e.target.value)?.code==="ibtracs"?"historical":"current");
+        select(e.target.value);choose(import.meta.env.VITE_PRIVATE_DEMO||storms.find(s=>s.id===e.target.value)?.code==="ibtracs"?"historical":"current");
       }} required>
         <option value="">Choose storm</option>
         {storms.map(s=><option key={s.id} value={s.id}>{s.name} · {s.code}</option>)}
       </select></label>
       <label>Track source<select value={source} onChange={e=>choose(e.target.value)}>
-        {!provider && <option value="historical">Historical best track</option>}
+        {!provider && <option value="historical">{import.meta.env.VITE_PRIVATE_DEMO?"Synthetic track":"Historical best track"}</option>}
         <option value="current">Current position if available</option>
-        {!provider && <option value="replay">Replay from first four fixes</option>}
+        {!provider && !import.meta.env.VITE_PRIVATE_DEMO && <option value="replay">Replay from first four fixes</option>}
         {replays.filter(r=>r.storm_id===storm).map(r=><option key={r.id} value={r.id}>{r.method} · {r.generated_at}</option>)}
       </select></label>
       <label>Radius (km)<input type="number" min="1" max="2000" required value={radius} onChange={e=>change(e.target.value)}/></label>

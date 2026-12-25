@@ -7,7 +7,7 @@ export RELEASE_SHA="$(git rev-parse HEAD)"
 export BUILD_TIME="$(date -u +%FT%TZ)"
 export APP_VERSION="$(node -p 'require("./package.json").version')"
 docker compose version
-CANDIDATE_IMAGE=local.invalid/candidate PUBLIC_ORIGIN=https://app.invalid DATABASE_URL=fixture OIDC_ISSUER=https://issuer.invalid OIDC_CLIENT_ID=example OIDC_CLIENT_SECRET=fixture OIDC_AUDIENCE=example-api OIDC_REDIRECT_URI=https://app.invalid/api/v1/auth/callback docker compose -f compose.release.yml config -q
+RDS_CA_FILE=/tmp/fixture.pem COGNITO_DOMAIN=https://example.auth.ap-south-1.amazoncognito.com DEMO_ORIGIN_KEY=fixture CANDIDATE_IMAGE=local.invalid/candidate PUBLIC_ORIGIN=https://app.invalid DATABASE_URL=fixture OIDC_ISSUER=https://issuer.invalid OIDC_CLIENT_ID=example OIDC_CLIENT_SECRET=fixture OIDC_AUDIENCE=example-api OIDC_REDIRECT_URI=https://app.invalid/api/v1/auth/callback docker compose -f compose.release.yml config -q
 export COMPOSE_PROJECT_NAME="cyclone_ci_${GITHUB_RUN_ID}_${GITHUB_RUN_ATTEMPT}"
 export COMPOSE_FILE=docker-compose.yml:compose.enterprise.yml
 export TEST_KEY="$RUNNER_TEMP/enterprise-test.pem"

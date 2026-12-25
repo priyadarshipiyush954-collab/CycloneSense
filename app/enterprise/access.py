@@ -5,6 +5,7 @@ import hmac
 import json
 import os
 import secrets
+import re
 from threading import Lock
 import time
 from urllib.parse import urlencode, urlsplit
@@ -57,16 +58,45 @@ def trusted(url):
             and not p.hostname.replace(".","").isdigit())
 
 
+def cognito():
+    return bool(os.getenv("COGNITO_DOMAIN"))
+
+
+def endpoints():
+    issuer = config()[0] or ""
+    domain = os.getenv("COGNITO_DOMAIN", "")
+    if not (re.fullmatch(r"https://cognito-idp[.]ap-south-1[.]amazonaws[.]com/ap-south-1_[A-Za-z0-9]+", issuer)
+            and re.fullmatch(r"https://[a-z0-9-]+[.]auth[.]ap-south-1[.]amazoncognito[.]com", domain)):
+        raise ValueError("invalid Mumbai pool or login domain")
+    return {"authorization_endpoint": domain + "/oauth2/authorize",
+            "token_endpoint": domain + "/oauth2/token",
+            "jwks_uri": issuer + "/.well-known/jwks.json"}
+
+
 def managed():
     issuer,aud,_ = config()
     client = os.getenv("OIDC_CLIENT_ID")
     redirect = os.getenv("OIDC_REDIRECT_URI","")
+    if cognito():
+        try:
+            endpoints()
+        except ValueError:
+            return False
+        if (not aud or not trusted(aud) or not os.getenv("OIDC_CLIENT_SECRET")
+                or redirect != os.getenv("PUBLIC_ORIGIN","") + "/api/v1/auth/callback"):
+            return False
     return bool(issuer and trusted(issuer) and aud and client and aud!=client
                 and trusted(redirect) and urlsplit(redirect).path=="/api/v1/auth/callback")
 
 
 def fetch(url, **kwargs):
-    if not trusted(url) or urlsplit(url).netloc!=urlsplit(config()[0]).netloc:
+    if cognito():
+        pins = endpoints()
+        allowed = {pins["token_endpoint"]} if kwargs else {
+            config()[0] + "/.well-known/openid-configuration", pins["jwks_uri"]}
+        if url not in allowed:
+            raise ValueError("untrusted identity endpoint")
+    elif not trusted(url) or urlsplit(url).netloc!=urlsplit(config()[0]).netloc:
         raise ValueError()
     with httpx.stream("POST" if kwargs else "GET",url,timeout=4,trust_env=False,**kwargs) as r:
         r.raise_for_status()
@@ -82,20 +112,25 @@ def provider(refresh=False):
     issuer = config()[0]
     with lock:
         now = time.monotonic()
-        if cache.get("issuer")==issuer and now-cache["at"] < (2 if refresh else 300):
+        if cache.get("issuer")==issuer and cache.get("domain")==os.getenv("COGNITO_DOMAIN") and now-cache["at"] < (2 if refresh else 300):
             return cache
         doc = fetch(issuer.rstrip("/")+"/.well-known/openid-configuration")
-        if doc["issuer"]!=issuer or not all(trusted(doc[k]) and urlsplit(doc[k]).netloc==urlsplit(issuer).netloc for k in
+        if doc["issuer"] != issuer:
+            raise ValueError("issuer mismatch")
+        if cognito():
+            if any(doc.get(k) != v for k,v in endpoints().items()):
+                raise ValueError("discovery mismatch")
+        elif not all(trusted(doc[k]) and urlsplit(doc[k]).netloc==urlsplit(issuer).netloc for k in
                 ("authorization_endpoint","token_endpoint","jwks_uri")):
             raise ValueError()
         keys = fetch(doc["jwks_uri"])["keys"]
-        cache.update(issuer=issuer,at=now,doc=doc,keys={k["kid"]:jwt.PyJWK.from_dict(k).key
+        cache.update(issuer=issuer,domain=os.getenv("COGNITO_DOMAIN"),at=now,doc=doc,keys={k["kid"]:jwt.PyJWK.from_dict(k).key
             for k in keys if k.get("kty")=="RSA" and k.get("use","sig")=="sig" and k.get("alg","RS256")=="RS256"})
         return cache
 
 
 def verify(raw, audience, nonce=None):
-    issuer,_,key = config()
+    issuer,aud,key = config()
     if managed():
         kid = jwt.get_unverified_header(raw)["kid"]
         key = provider()["keys"].get(kid) or provider(True)["keys"][kid]
@@ -103,6 +138,15 @@ def verify(raw, audience, nonce=None):
                         options={"require":["iss","sub","aud","exp"]})
     if not isinstance(claims["sub"],str) or not claims["sub"] or len(claims["sub"])>255:
         raise ValueError()
+    if cognito():
+        kind = "id" if nonce is not None else "access"
+        client = os.environ["OIDC_CLIENT_ID"]
+        if not managed():
+            raise ValueError('invalid Cognito configuration')
+        expected = client if kind == "id" else aud
+        if (claims.get("token_use") != kind or claims["aud"] != expected
+                or claims.get("client_id", client if kind == "id" else None) != client):
+            raise ValueError("wrong token type, client or resource")
     if nonce is not None:
         if claims["nonce"]!=nonce or claims.get("azp",audience)!=audience or not claims.get("iat") or (
                 isinstance(claims["aud"],list) and len(claims["aud"])>1 and claims.get("azp")!=audience):
@@ -155,6 +199,8 @@ def login(conn):
     params = dict(client_id=os.environ["OIDC_CLIENT_ID"],redirect_uri=os.environ["OIDC_REDIRECT_URI"],
                   response_type="code",scope="openid",state=state,nonce=nonce,
                   code_challenge_method="S256",code_challenge=challenge)
+    if cognito():
+        params["resource"] = config()[1]
     try:
         res = RedirectResponse(provider()["doc"]["authorization_endpoint"]+"?"+urlencode(params),303)
     except Exception:
@@ -178,6 +224,8 @@ def callback(request,conn,state,code):
             fields["client_secret"]=os.environ["OIDC_CLIENT_SECRET"]
         result = fetch(provider()["doc"]["token_endpoint"],data=fields)
         claims = verify(result["id_token"],client,row.nonce)
+        if cognito() and verify(result["access_token"],config()[1])["sub"] != claims["sub"]:
+            raise ValueError("subject mismatch")
         ttl = min(900,int(claims["exp"]-time.time()))
         if ttl<1:
             raise ValueError()
